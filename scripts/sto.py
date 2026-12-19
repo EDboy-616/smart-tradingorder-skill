@@ -1,11 +1,11 @@
-"""智能交易推荐单 · 命令行入口（v1 双模式）。
+"""智能交易推荐单 · 命令行入口（规则 v1：两套策略各出一张独立页面）。
 
 用法：
   python sto.py 600519
   python sto.py 贵州茅台 --out-dir output
   python sto.py 600519 --json
 
-流程：解析代码/名称 -> 拉日线（不复权）-> 两套策略参数包 + 本票体检 -> 填 v5 模板（可切换）-> 写 HTML。
+流程：解析代码/名称 -> 拉日线（不复权）-> 两套策略参数包 + 本票体检 -> 各填一份 v5 模板 -> 写两张 HTML（条件单 / 网格交易）。
 同一交易日、同一只票重复运行，输出文件逐字节一致。
 """
 from __future__ import annotations
@@ -73,25 +73,28 @@ def run(query: str, out_dir: str, history_start: str = sto_fetch.HISTORY_START) 
     ra = M.review_a(bars, code=code)
     rb = M.review_b(bars, code=code)
 
-    html = sto_render.render_html(pa, ra, pb, rb)
-    _assert_offline(html)
+    pages = sto_render.render_pages(pa, ra, pb, rb)
     out_dir_path = Path(out_dir)
     out_dir_path.mkdir(parents=True, exist_ok=True)
-    filename = f"{pa['date']}_{_safe_name(name)}_{code}.html"
-    out_path = out_dir_path / filename
-    data = html.encode("utf-8")
-    out_path.write_bytes(data)
+    outs = {}
+    for key, tag in (("a", "条件单"), ("b", "网格交易")):
+        html = pages[key]
+        _assert_offline(html)
+        out_path = out_dir_path / f"{pa['date']}_{_safe_name(name)}_{code}_{tag}.html"
+        data = html.encode("utf-8")
+        out_path.write_bytes(data)
+        outs[key] = {"path": str(out_path), "sha256": hashlib.sha256(data).hexdigest()}
 
     return {
         "ok": True, "name": name, "code": code, "symbol": symbol,
         "board": pa.get("board", ""), "date": pa["date"], "close": pa["close"],
         "a": _mode_summary(pa, ra), "b": _mode_summary(pb, rb),
-        "out": str(out_path), "sha256": hashlib.sha256(data).hexdigest(),
+        "out": outs,
     }
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="智能交易推荐单：输入股票代码或名称，输出 v5 展示页 HTML（双模式可切换）")
+    parser = argparse.ArgumentParser(description="智能交易推荐单：输入股票代码或名称，输出两张 v5 展示页 HTML（条件单 / 网格交易各一张）")
     parser.add_argument("query", help="股票代码（600519 / sh600519）或名称（贵州茅台）")
     parser.add_argument("--out-dir", default="output", help="输出目录，默认 ./output")
     parser.add_argument("--json", action="store_true", help="只输出 JSON 摘要")
@@ -128,7 +131,8 @@ def main(argv: list[str] | None = None) -> int:
           f"{(br['win_rate'] * 100 if br['win_rate'] is not None else 0):.0f}% / 期均 "
           f"{(br['avg_ret'] * 100 if br['avg_ret'] is not None else 0):+.2f}% / 每期触发 {br['triggers']:.1f} 次 / "
           f"4 年总收益 {br['total_ret'] * 100:+.2f}% / 最大回撤 {br['max_dd'] * 100:.1f}%")
-    print(f"  输出：{r['out']}  (sha256 {r['sha256'][:16]}…)")
+    print(f"  输出（条件单）：{r['out']['a']['path']}  (sha256 {r['out']['a']['sha256'][:16]}…)")
+    print(f"  输出（网格交易）：{r['out']['b']['path']}  (sha256 {r['out']['b']['sha256'][:16]}…)")
     return 0
 
 

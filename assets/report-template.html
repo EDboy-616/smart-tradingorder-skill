@@ -32,11 +32,6 @@ h1{font-size:48px;line-height:1;letter-spacing:-.035em;margin:7px 0 0;font-weigh
 .dn{color:var(--gn);font-family:var(--num);font-weight:700;font-size:13px}
 .flat{color:var(--muted);font-family:var(--num);font-weight:700;font-size:13px}
 .asof{color:var(--muted)}
-.modeswitch{display:inline-flex;margin-top:16px;border:1px solid var(--ink)}
-.modeswitch button{font:inherit;font-size:12px;letter-spacing:.04em;padding:7px 16px;border:0;border-left:1px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
-.modeswitch button:first-child{border-left:0}
-.modeswitch button.on{background:var(--ink);color:var(--paper)}
-.mpanel[hidden]{display:none}
 .verdict{display:flex;align-items:baseline;gap:14px;margin-top:16px;border-top:1px solid var(--ink);padding-top:14px;flex-wrap:wrap}
 .vlabel{font-size:11px;letter-spacing:.1em;color:var(--muted)}
 .verdict h2{margin:0;font-size:31px;line-height:1.1;font-weight:700;letter-spacing:-.01em}
@@ -152,13 +147,7 @@ h1{font-size:48px;line-height:1;letter-spacing:-.035em;margin:7px 0 0;font-weigh
       </div>
     </header>
 
-    <div class="modeswitch" role="tablist">
-      <button type="button" data-mode="a" class="on">条件单 · 5 天重设</button>
-      <button type="button" data-mode="b">网格交易</button>
-    </div>
-
-    {{PANEL_A}}
-    {{PANEL_B}}
+    {{PANEL}}
 
     <footer class="foot">
       <div class="disc">{{FOOT_DISC}}</div>
@@ -167,15 +156,7 @@ h1{font-size:48px;line-height:1;letter-spacing:-.035em;margin:7px 0 0;font-weigh
 </div>
 <script>
 (function(){
-  var tabs=document.querySelectorAll('.modeswitch button');
   var panels=document.querySelectorAll('.mpanel');
-  function show(m){
-    for(var i=0;i<panels.length;i++) panels[i].hidden = panels[i].getAttribute('data-mode')!==m;
-    for(var i=0;i<tabs.length;i++) tabs[i].className = tabs[i].getAttribute('data-mode')===m ? 'on' : '';
-  }
-  for(var i=0;i<tabs.length;i++){
-    tabs[i].onclick=function(){ show(this.getAttribute('data-mode')); };
-  }
   for(var p=0;p<panels.length;p++){
     (function(panel){
       var el=panel.querySelector('script.cdata'); if(!el) return;

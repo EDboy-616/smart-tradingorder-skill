@@ -275,7 +275,7 @@ def _panel_b(pk: dict, rv: dict) -> str:
     fee_html, fee_note = _fee_block(pk.get("amount", 0.0) or 0.0) if ok else ("", "不做，无费用测算。")
     sec05 = _review_block("B", pk, rv)
     return (
-        f'<section class="mpanel" data-mode="b" hidden>'
+        f'<section class="mpanel" data-mode="b">'
         f'<section class="verdict{vcls}"><div class="vlabel">操作建议</div><h2>{verdict}</h2>{why}</section>'
         f'<div class="stripe">{s1}{s2}{s3}</div>'
         f'<div class="duo">'
@@ -292,7 +292,14 @@ def _panel_b(pk: dict, rv: dict) -> str:
     )
 
 
-def render_html(pa: dict, ra: dict, pb: dict, rb: dict, meta: dict | None = None) -> str:
+MODES = (
+    ("a", "条件单 · 5 天重设", "条件单"),
+    ("b", "网格交易", "网格交易"),
+)
+
+
+def render_pages(pa: dict, ra: dict, pb: dict, rb: dict) -> dict[str, str]:
+    """两套策略各出一份独立 HTML（无模式切换）。返回 {"a": html, "b": html}。"""
     template = TEMPLATE_PATH.read_text(encoding="utf-8")
     date = pa["date"]
     name = pa["name"]
@@ -305,23 +312,26 @@ def render_html(pa: dict, ra: dict, pb: dict, rb: dict, meta: dict | None = None
     else:
         chg_class, chg_text = "dn", _pct(chg / 100.0, 2)
 
-    tokens = {
-        "{{TITLE}}": f"{name} {code} · 智能交易推荐单 · {date}",
-        "{{NO}}": f"NO. {date.replace('-', '')}-{code}",
-        "{{TINY}}": f"策略日期 {date} · {name} / {code} · {pa.get('board', '')} · 规则 v1 · 双模式",
-        "{{NAME}}": name,
-        "{{PX}}": f"{pa['close']:.2f}",
-        "{{CHG_CLASS}}": chg_class,
-        "{{CHG_TEXT}}": chg_text,
-        "{{ASOF}}": f"{date} 收盘",
-        "{{PANEL_A}}": _panel_a(pa, ra),
-        "{{PANEL_B}}": _panel_b(pb, rb),
-        "{{FOOT_DISC}}": (
-            f"数据日期 {date} · 来源 腾讯行情（不复权）· 规则 v1（条件单 / 网格交易 两模式）· "
-            "参数不是收益承诺，触发≠成交 · 不构成投资建议"
-        ),
-    }
-    html = template
-    for k, v in tokens.items():
-        html = html.replace(k, v)
-    return html
+    panels = {"a": _panel_a(pa, ra), "b": _panel_b(pb, rb)}
+    out: dict[str, str] = {}
+    for key, full_name, short in MODES:
+        tokens = {
+            "{{TITLE}}": f"{name} {code} · 智能交易推荐单 · {full_name} · {date}",
+            "{{NO}}": f"NO. {date.replace('-', '')}-{code}",
+            "{{TINY}}": f"策略日期 {date} · {name} / {code} · {pa.get('board', '')} · 规则 v1 · {short}",
+            "{{NAME}}": name,
+            "{{PX}}": f"{pa['close']:.2f}",
+            "{{CHG_CLASS}}": chg_class,
+            "{{CHG_TEXT}}": chg_text,
+            "{{ASOF}}": f"{date} 收盘",
+            "{{PANEL}}": panels[key],
+            "{{FOOT_DISC}}": (
+                f"数据日期 {date} · 来源 腾讯行情（不复权）· 规则 v1（{full_name}）· "
+                "参数不是收益承诺，触发≠成交 · 不构成投资建议"
+            ),
+        }
+        html = template
+        for k, v in tokens.items():
+            html = html.replace(k, v)
+        out[key] = html
+    return out
