@@ -219,10 +219,12 @@ def _panel_a(pk: dict, rv: dict) -> str:
         f'<section class="mpanel" data-mode="a">'
         f'<section class="verdict{vcls}"><div class="vlabel">操作建议</div><h2>{verdict}</h2>{why}</section>'
         f'<div class="stripe">{s1}{s2}{s3}</div>'
+        f'<div class="duo">'
         f'<section class="sec"><div class="shead"><span class="num">01</span><h3>关键参数</h3>'
         '<span class="hint">每 5 交易日重设的一张定价买入</span></div>' + rows + "</section>"
         f'<section class="sec"><div class="shead"><span class="num">02</span><h3>设置</h3>'
         '<span class="hint">一创智富通 App · 交易 → 智能交易 → 定价买入</span></div>' + setup + "</section>"
+        '</div>'
         f'<section class="sec"><div class="shead"><span class="num">03</span><h3>监控</h3>'
         f'<span class="hint">照此盯就行</span></div><ul class="mon">{mon}</ul></section>'
         f'<section class="sec"><div class="shead"><span class="num">04</span><h3>费率影响</h3>'
@@ -283,10 +285,12 @@ def _panel_b(pk: dict, rv: dict) -> str:
         f'<section class="mpanel" data-mode="b" hidden>'
         f'<section class="verdict{vcls}"><div class="vlabel">操作建议</div><h2>{verdict}</h2>{why}</section>'
         f'<div class="stripe">{s1}{s2}{s3}</div>'
+        f'<div class="duo">'
         f'<section class="sec"><div class="shead"><span class="num">01</span><h3>关键参数</h3>'
         '<span class="hint">一张网格交易参数单</span></div>' + rows + "</section>"
         f'<section class="sec"><div class="shead"><span class="num">02</span><h3>设置</h3>'
         '<span class="hint">一创智富通 App · 交易 → 智能交易 → 网格交易</span></div>' + setup + "</section>"
+        '</div>'
         f'<section class="sec"><div class="shead"><span class="num">03</span><h3>监控</h3>'
         f'<span class="hint">照此盯就行</span></div><ul class="mon">{mon}</ul></section>'
         f'<section class="sec"><div class="shead"><span class="num">04</span><h3>费率影响</h3>'
