@@ -95,3 +95,9 @@
 ## 11. 设置与监控
 
 - 一创智富通 App 的设单路径、字段、监控入口与失效口径，见同目录 `app-setup.md`。
+
+## 12. 离线与转发
+
+- 输出是单个自包含 HTML：CSS、JS、数据（`<script id="cdata" type="application/json">`）全部内联；字体只用系统字体（Helvetica/Arial/PingFang SC/Microsoft YaHei）；无外链脚本、字体、图片、@import、url()。
+- 无任何网络请求；断网 / 离线双击打开可正常显示与交互（缩放、拖动、悬停）。可直接微信、邮件、网盘转发给他人。
+- 写出前闸门：`sto.py` 扫描 `http://`、`https://`、`src=`、`href=`、`@import`、`url(`，任一命中即抛错、不落文件。

@@ -28,6 +28,17 @@ def _safe_name(name: str) -> str:
     return re.sub(r'[\\/:*?"<>|\s]+', "", name) or "股票"
 
 
+_OFFLINE_FORBIDDEN = ("http://", "https://", "src=", "href=", "@import", "url(")
+
+
+def _assert_offline(html: str) -> None:
+    """离线单文件闸门：出现外链 / 外链资源引用就拒绝写出。"""
+    low = html.lower()
+    hits = [t for t in _OFFLINE_FORBIDDEN if t in low]
+    if hits:
+        raise RuntimeError("输出含外部引用（" + ", ".join(hits) + "），不符合离线单文件要求")
+
+
 def run(query: str, out_dir: str, history_start: str = sto_fetch.HISTORY_START) -> dict:
     info = sto_fetch.resolve(query)
     symbol, code, name = info["symbol"], info["code"], info["name"]
@@ -40,6 +51,7 @@ def run(query: str, out_dir: str, history_start: str = sto_fetch.HISTORY_START) 
     review = sto_rule.summarize(periods, bars, bench)
 
     html = sto_render.render_html(pack, review, {"symbol": symbol})
+    _assert_offline(html)
     out_dir_path = Path(out_dir)
     out_dir_path.mkdir(parents=True, exist_ok=True)
     filename = f"{pack['date']}_{_safe_name(name)}_{code}.html"
@@ -82,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         result = run(args.query, args.out_dir)
-    except sto_fetch.FetchError as exc:
+    except (sto_fetch.FetchError, RuntimeError) as exc:
         payload = {"ok": False, "error": str(exc)}
         print(json.dumps(payload, ensure_ascii=False) if args.json else f"[失败] {exc}")
         return 2
