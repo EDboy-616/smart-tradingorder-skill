@@ -115,8 +115,9 @@ def _fee_block(amount: float, sell_only: bool = False, n: int | None = None) -> 
     side = "sell" if sell_only else "rt"
     head2 = "卖出费用" if sell_only else "往返费用"
     cnt = "" if n is None else f' · <span class="feecnt">{n}</span> 笔'
+    ref = (costs[-1][1] * n) if n else 0.0
     html = (
-        f'<div class="feehz" data-amount="{amount:g}" data-side="{side}">'
+        f'<div class="feehz" data-amount="{amount:g}" data-side="{side}" data-ref="{ref:.2f}">'
         f'<div class="frow head"><span>全佣费率</span><span>{head2}{cnt}</span>'
         '<span>柱长＝费用</span><span>占单笔</span></div>' + "".join(rows) + "</div>"
     )
