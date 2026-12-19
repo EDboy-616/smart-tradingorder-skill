@@ -199,6 +199,36 @@ h1{font-size:48px;line-height:1;letter-spacing:-.035em;margin:7px 0 0;font-weigh
         }
         return parts.map(function(x){return '<span>'+x+'</span>';}).join('');
       }
+      function fmtMoney(x){return Math.round(x).toLocaleString('en-US');}
+      function calcFee(n){
+        var fh=panel.querySelector('.feehz'); if(!fh) return;
+        var amount=parseFloat(fh.getAttribute('data-amount'))||0;
+        var side=fh.getAttribute('data-side')||'rt';
+        var rates=[0.0001,0.0002,0.0003,0.0005], costs=[], i;
+        for(i=0;i<rates.length;i++){
+          costs.push(side==='sell' ? Math.max(amount*rates[i],5)+amount*0.0005
+                                   : Math.max(amount*rates[i],5)*2+amount*0.0005);
+        }
+        var cmax=Math.max.apply(null,costs)||1;
+        var rows=fh.querySelectorAll('.frow'), ri=0;
+        for(i=0;i<rows.length;i++){
+          if(rows[i].classList.contains('head')) continue;
+          var c=costs[ri]*n;
+          var fnet=rows[i].querySelector('.fnet');
+          if(fnet) fnet.innerHTML=fmtMoney(c)+'<small>元</small>';
+          var bar=rows[i].querySelector('.fbarbox i');
+          if(bar) bar.style.width=Math.max(6,Math.round(costs[ri]/cmax*100))+'%';
+          ri++;
+        }
+        var cnt=fh.querySelector('.feecnt'); if(cnt) cnt.textContent=n;
+        var note=fh.parentElement?fh.parentElement.querySelector('.feenote'):null;
+        if(note){
+          var s=side==='sell'
+            ?('以 '+fmtMoney(amount)+' 元持仓卖出为例 · 单边：佣金 + 印花 0.05% · 基准万1 · 5 元最低佣金')
+            :('单笔 '+fmtMoney(amount)+' 元 · 基准万1 · 5 元最低佣金 · 卖出印花 0.05% · 附万2/万3/万5 对照');
+          note.textContent='窗口内 '+(side==='sell'?'平仓':'成交')+' '+n+' 笔 · '+s;
+        }
+      }
       function syncStats(){
         if(!statsEl) return;
         if(kind==='a'&&!d.trades) return;
@@ -206,6 +236,11 @@ h1{font-size:48px;line-height:1;letter-spacing:-.035em;margin:7px 0 0;font-weigh
         if(kind==='c'&&!d.trades) return;
         if(d.dates.length<2) return;
         statsEl.innerHTML=calcStats(lo,hi);
+        if(kind==='a'||kind==='c'){
+          var tr=d.trades||[], ca=d.dates[lo], cb=d.dates[hi], nf=0, ti;
+          for(ti=0;ti<tr.length;ti++){if(tr[ti].d>=ca&&tr[ti].d<=cb)nf++;}
+          calcFee(nf);
+        }
       }
       function draw(){
         if(N<2) return;

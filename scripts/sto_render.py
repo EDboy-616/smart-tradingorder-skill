@@ -90,7 +90,7 @@ def _prow(k: str, v: str) -> str:
     return f'<div class="prow"><span>{k}</span><b>{v}</b></div>'
 
 
-def _fee_block(amount: float, sell_only: bool = False) -> tuple[str, str]:
+def _fee_block(amount: float, sell_only: bool = False, n: int | None = None) -> tuple[str, str]:
     tiers = (("万1", 0.0001), ("万2", 0.0002), ("万3", 0.0003), ("万5", 0.0005))
     rows = []
     costs = []
@@ -104,26 +104,34 @@ def _fee_block(amount: float, sell_only: bool = False) -> tuple[str, str]:
     for nm, c in costs:
         base = nm == "万1"
         w = max(6, int(round(c / cmax * 100)))
+        total = c if n is None else c * n
         rows.append(
             f'<div class="frow{" base" if base else ""}">'
             f'<span class="frate">{nm}{"<em>基准</em>" if base else ""}</span>'
-            f'<span class="fnet">{_money(c)}<small>元</small></span>'
+            f'<span class="fnet">{_money(total)}<small>元</small></span>'
             f'<span class="fbarbox"><i style="width:{w}%"></i></span>'
             f'<span class="fcost"><b>{c / amount * 100:.3f}%</b></span></div>'
         )
+    side = "sell" if sell_only else "rt"
     head2 = "卖出费用" if sell_only else "往返费用"
+    cnt = "" if n is None else f' · <span class="feecnt">{n}</span> 笔'
     html = (
-        f'<div class="feehz"><div class="frow head"><span>全佣费率</span><span>{head2}</span>'
+        f'<div class="feehz" data-amount="{amount:g}" data-side="{side}">'
+        f'<div class="frow head"><span>全佣费率</span><span>{head2}{cnt}</span>'
         '<span>柱长＝费用</span><span>占单笔</span></div>' + "".join(rows) + "</div>"
     )
     if sell_only:
-        note = (
+        base_note = (
             f"以 {_money(amount)} 元持仓卖出为例 · 单边：佣金 + 印花 0.05% · 基准万1 · 5 元最低佣金"
         )
     else:
-        note = (
+        base_note = (
             f"单笔 {_money(amount)} 元 · 基准万1 · 5 元最低佣金 · 卖出印花 0.05% · 附万2/万3/万5 对照"
         )
+    if n is not None:
+        note = f"窗口内 {'平仓' if sell_only else '成交'} {n} 笔 · " + base_note
+    else:
+        note = base_note
     return html, note
 
 
@@ -232,7 +240,7 @@ def _panel_a(pk: dict, rv: dict) -> str:
         setup = '<div class="steps"><div class="step"><span class="n">—</span>不建单</div></div>'
         mon = '<li><b>不做</b>无需监控 · 下一交易日重评</li>'
 
-    fee_html, fee_note = _fee_block(pk.get("amount", 0.0) or 0.0) if ok else ("", "不做，无费用测算。")
+    fee_html, fee_note = _fee_block(pk.get("amount", 0.0) or 0.0, n=rv.get("n_trades")) if ok else ("", "不做，无费用测算。")
     sec05 = _review_block("A", pk, rv)
     return (
         f'<section class="mpanel" data-mode="a">'
@@ -293,7 +301,7 @@ def _panel_b(pk: dict, rv: dict) -> str:
         setup = '<div class="steps"><div class="step"><span class="n">—</span>不建单</div></div>'
         mon = '<li><b>不做</b>无需监控 · 下一交易日重评</li>'
 
-    fee_html, fee_note = _fee_block(pk.get("amount", 0.0) or 0.0) if ok else ("", "不做，无费用测算。")
+    fee_html, fee_note = _fee_block(pk.get("amount", 0.0) or 0.0, n=rv.get("n_trades")) if ok else ("", "不做，无费用测算。")
     sec05 = _review_block("B", pk, rv)
     return (
         f'<section class="mpanel" data-mode="b">'
@@ -356,7 +364,7 @@ def _panel_c(pk: dict, rv: dict) -> str:
         setup = '<div class="steps"><div class="step"><span class="n">—</span>不建单</div></div>'
         mon = '<li><b>不做</b>无需监控 · 下一交易日重评</li>'
 
-    fee_html, fee_note = _fee_block(150000.0, sell_only=True) if ok else ("", "不做，无费用测算。")
+    fee_html, fee_note = _fee_block(150000.0, sell_only=True, n=rv.get("n_trades")) if ok else ("", "不做，无费用测算。")
     sec05 = _review_block("C", pk, rv)
     return (
         f'<section class="mpanel" data-mode="c">'
