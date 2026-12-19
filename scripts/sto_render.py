@@ -243,7 +243,7 @@ def render_html(pack: dict, review: dict, meta: dict) -> str:
     tokens = {
         "{{TITLE}}": f"{name} {code} · 智能交易推荐单 · {date}",
         "{{NO}}": f"NO. {date.replace('-', '')}-{code}",
-        "{{TINY}}": f"{name} / {code} · {pack.get('board', '')} · 规则 r0",
+        "{{TINY}}": f"策略日期 {date} · {name} / {code} · {pack.get('board', '')} · 规则 r0",
         "{{NAME}}": name,
         "{{PX}}": f"{pack['close']:.2f}",
         "{{CHG_CLASS}}": chg_class,
