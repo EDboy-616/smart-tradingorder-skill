@@ -172,7 +172,7 @@ def _review_block(kind: str, pk: dict, rv: dict) -> str:
 def _panel_a(pk: dict, rv: dict) -> str:
     ok = pk.get("ok", False)
     vcls = "" if ok else " nogo"
-    verdict = "跌 15% 挂单" if ok else "不做"
+    verdict = f'跌 {pk.get("atr_k", 5):g}×ATR 挂单' if ok else "不做"
     why = "" if ok else f'<div class="vwhy">{pk.get("why", "")}</div>'
     if ok:
         s1 = (f'<div><span>触发价</span><b>{pk["trigger"]:.2f}</b>'
@@ -182,7 +182,8 @@ def _panel_a(pk: dict, rv: dict) -> str:
         s3 = (f'<div><span>单票预算</span><b>30%<em>可用资金</em></b>'
               f'<small>{pk["slots"]} 张 × {pk["per_order"] / 10000:g} 万（50 万 → 15 万）</small></div>')
         rows = (
-            _prow("触发价（收盘 −15%）", f'{pk["trigger"]:.2f}')
+            _prow(f'触发价（收盘 − {pk.get("atr_k", 5):g}×ATR20）',
+                  f'{pk["trigger"]:.2f}<em>−{pk["drop_pct"]:.1f}% · ATR {pk["atr"]:.2f}</em>')
             + _prow("委托价", f'{pk["order"]:.2f}')
             + _prow("单张股数", f'{_money(pk["shares"])} 股')
             + _prow("单张金额", f'{_money(pk["amount"])} 元')
@@ -191,8 +192,8 @@ def _panel_a(pk: dict, rv: dict) -> str:
         )
         setup = (
             '<div class="steps">'
-            '<div class="step"><span class="n">01</span>交易 → 智能交易 → 定价买入</div>'
-            '<div class="step"><span class="n">02</span>照 01 填 · 委托价选「自定义」</div>'
+            '<div class="step"><span class="n">01</span>交易 → 智能交易 → 定价买入（委托价选「自定义」）</div>'
+            '<div class="step"><span class="n">02</span>每 5 交易日：按新收盘重算 → 再挂一张（旧单不撤）</div>'
             '<div class="step"><span class="n">03</span>成交后第 5 交易日 → 定价卖出</div>'
             "</div>"
         )

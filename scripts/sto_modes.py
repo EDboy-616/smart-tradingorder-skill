@@ -11,7 +11,7 @@ from statistics import mean
 import sto_rule as R
 
 # ---------- A：条件单 · 5 天重设 ----------
-A_DROP = 0.15
+A_ATR_K = 5.0        # 触发价 = 收盘 − 5 × ATR20（波动归一化）
 A_GAP = 5            # 每 5 个交易日加挂一张
 A_VALID = 20         # 每张有效期 20 交易日
 A_HOLD = 5           # 成交后第 5 个交易日收盘卖
@@ -98,9 +98,13 @@ def build_pack_a(bars: list[dict], name: str = "", code: str = "") -> dict:
     st = ("ST" in name.upper()) or name.startswith("退")
     gate("基本面", not st, "ST / 退市风险" if st else "非 ST")
 
-    trig = R.round2(close * (1.0 - A_DROP))
-    order = R.round2(trig + A_OFFSET)
-    sh = _shares(A_PER, order, code)
+    a = R.atr_at(bars, i)
+    trig = R.round2(close - A_ATR_K * a) if a > 0 else 0.0
+    gate("触发价", trig > 0.01,
+         f"收盘 − {A_ATR_K:g}×ATR20（{a:.2f}）＝ {trig:.2f}"
+         if trig > 0.01 else f"波动过大：{A_ATR_K:g}×ATR（{a:.2f}）已超过股价")
+    order = R.round2(trig + A_OFFSET) if trig > 0.01 else 0.0
+    sh = _shares(A_PER, order, code) if order > 0 else 0
     gate("手数", sh > 0,
          f"单张 {sh:,} 股 × {order:.2f} 元 ≈ {sh * order:,.0f} 元" if sh > 0
          else f"单张 {A_PER:,.0f} 元不足一手（委托价 {order:.2f}）")
@@ -110,7 +114,8 @@ def build_pack_a(bars: list[dict], name: str = "", code: str = "") -> dict:
         "trigger": trig, "order": order, "shares": sh,
         "amount": R.round2(sh * order), "valid": {"D": A_VALID, "to_date": vd},
         "next_reset": nr, "hold": A_HOLD, "per_order": A_PER, "slots": A_SLOTS,
-        "drop_pct": A_DROP * 100.0,
+        "atr": a, "atr_k": A_ATR_K,
+        "drop_pct": (close - trig) / close * 100.0 if trig > 0 else 0.0,
     })
     pk["ok"] = all(g["ok"] for g in pk["gates"])
     if not pk["ok"]:
@@ -152,9 +157,10 @@ def review_a(bars: list[dict], fee: float = R.BASE_FEE, code: str = "", budget: 
             orders = []
         else:
             if (j - start) % A_GAP == 0:
-                trig = R.round2(b["close"] * (1.0 - A_DROP))
-                od = R.round2(trig + A_OFFSET)
-                sh = _shares(A_PER, od, code)
+                a = R.atr_at(bars, j)
+                trig = R.round2(b["close"] - A_ATR_K * a) if a > 0 else 0.0
+                od = R.round2(trig + A_OFFSET) if trig > 0.01 else 0.0
+                sh = _shares(A_PER, od, code) if od > 0 else 0
                 if sh > 0:
                     orders.append({"j0": j, "trig": trig, "order": od, "sh": sh})
                     ods.append(b["date"])

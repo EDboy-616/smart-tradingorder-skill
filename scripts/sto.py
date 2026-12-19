@@ -42,7 +42,7 @@ def _mode_summary(pk: dict, rv: dict) -> dict:
     out = {"ok": pk.get("ok"), "why": pk.get("why", ""), "gates": pk.get("gates", [])}
     if pk["mode"] == "A":
         out.update({
-            "verdict": "跌 15% 挂单" if pk.get("ok") else "不做",
+            "verdict": f'跌 {pk.get("atr_k", 5):g}×ATR 挂单' if pk.get("ok") else "不做",
             "trigger": pk.get("trigger"), "order": pk.get("order"),
             "shares": pk.get("shares"), "amount": pk.get("amount"),
             "valid_D": (pk.get("valid") or {}).get("D"),
