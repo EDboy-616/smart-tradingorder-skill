@@ -133,6 +133,7 @@ def review_a(bars: list[dict], fee: float = R.BASE_FEE, code: str = "", budget: 
     lots: list[dict] = []
     orders: list[dict] = []
     trades: list[dict] = []
+    ods: list[str] = []
     dates: list[str] = []
     strat: list[float] = []
     n_orders = 0
@@ -145,7 +146,8 @@ def review_a(bars: list[dict], fee: float = R.BASE_FEE, code: str = "", budget: 
                 proceeds = L["sh"] * px - _comm(L["sh"] * px, fee) - L["sh"] * px * R.STAMP_TAX
                 cost = L["sh"] * L["buy"] + _comm(L["sh"] * L["buy"], fee)
                 cash += proceeds
-                trades.append({"net": proceeds - cost, "ret": (proceeds - cost) / cost if cost else 0.0})
+                trades.append({"d": b["date"], "net": proceeds - cost,
+                               "ret": (proceeds - cost) / cost if cost else 0.0})
             lots = []
             orders = []
         else:
@@ -155,6 +157,7 @@ def review_a(bars: list[dict], fee: float = R.BASE_FEE, code: str = "", budget: 
                 sh = _shares(A_PER, od, code)
                 if sh > 0:
                     orders.append({"j0": j, "trig": trig, "order": od, "sh": sh})
+                    ods.append(b["date"])
                     n_orders += 1
             for o in list(orders):
                 if j > o["j0"] and b["low"] <= o["trig"]:
@@ -169,7 +172,8 @@ def review_a(bars: list[dict], fee: float = R.BASE_FEE, code: str = "", budget: 
                     proceeds = L["sh"] * px - _comm(L["sh"] * px, fee) - L["sh"] * px * R.STAMP_TAX
                     cost = L["sh"] * L["buy"] + _comm(L["sh"] * L["buy"], fee)
                     cash += proceeds
-                    trades.append({"net": proceeds - cost, "ret": (proceeds - cost) / cost if cost else 0.0})
+                    trades.append({"d": b["date"], "net": proceeds - cost,
+                                   "ret": (proceeds - cost) / cost if cost else 0.0})
                     lots.remove(L)
             orders = [o for o in orders if j < o["j0"] + A_VALID]
         eq = cash + sum(L["sh"] * b["close"] for L in lots)
@@ -182,9 +186,13 @@ def review_a(bars: list[dict], fee: float = R.BASE_FEE, code: str = "", budget: 
             proceeds = L["sh"] * px - _comm(L["sh"] * px, fee) - L["sh"] * px * R.STAMP_TAX
             cost = L["sh"] * L["buy"] + _comm(L["sh"] * L["buy"], fee)
             cash += proceeds
-            trades.append({"net": proceeds - cost, "ret": (proceeds - cost) / cost if cost else 0.0})
+            trades.append({"d": bars[-1]["date"], "net": proceeds - cost,
+                           "ret": (proceeds - cost) / cost if cost else 0.0})
         lots = []
 
+    daily = _daily_from(bars, start, budget, dates, strat)
+    daily["trades"] = [{"d": t["d"], "ret": round(t["ret"], 4)} for t in trades]
+    daily["orders"] = ods
     total_ret = strat[-1] / budget - 1.0 if strat else 0.0
     wins = sum(1 for t in trades if t["net"] > 0)
     return {
@@ -194,7 +202,7 @@ def review_a(bars: list[dict], fee: float = R.BASE_FEE, code: str = "", budget: 
         "avg_ret": (mean(t["ret"] for t in trades)) if trades else None,
         "total_ret": total_ret,
         "max_dd": _max_dd(strat) if strat else 0.0,
-        "daily": _daily_from(bars, start, budget, dates, strat),
+        "daily": daily,
     }
 
 
@@ -289,10 +297,12 @@ def review_b(bars: list[dict], fee: float = R.BASE_FEE, code: str = "", budget: 
         last = min(i + B_VALID, n - 1)
         j = i + 1
         ended = "expiry"
+        end_date = bars[i]["date"]
         while j <= last:
             b = bars[j]
             if b.get("ex_div"):
                 ended = "ex_div"
+                end_date = b["date"]
                 break
             if b["low"] <= base - step and len(lots) < B_SLOTS:
                 px = R.round2(base - step)
@@ -313,6 +323,7 @@ def review_b(bars: list[dict], fee: float = R.BASE_FEE, code: str = "", budget: 
             eq_mark = cash + sum(L["sh"] * b["close"] for L in lots)
             dates.append(b["date"])
             strat.append(eq_mark)
+            end_date = b["date"]
             if b["close"] < lo or b["close"] > hi:
                 ended = "range"
                 break
@@ -322,7 +333,9 @@ def review_b(bars: list[dict], fee: float = R.BASE_FEE, code: str = "", budget: 
             cash += L["sh"] * ex_px - _comm(L["sh"] * ex_px, fee) - L["sh"] * ex_px * R.STAMP_TAX
         lots = []
         eq = cash
-        periods.append({"ret": eq / start_eq - 1.0 if start_eq else 0.0, "trig": trig, "traded": trig > 0})
+        pret = (eq / start_eq - 1.0) if start_eq else 0.0
+        periods.append({"s": bars[i]["date"], "e": end_date, "ret": pret,
+                        "trig": trig, "traded": trig > 0})
         if ended == "expiry":
             i += B_VALID
         else:
@@ -333,6 +346,9 @@ def review_b(bars: list[dict], fee: float = R.BASE_FEE, code: str = "", budget: 
     total_ret = strat[-1] / budget - 1.0 if strat else 0.0
     traded = [p for p in periods if p["traded"]]
     wins = sum(1 for p in traded if p["ret"] > 0)
+    daily = _daily_from(bars, start, budget, dates, strat)
+    daily["periods"] = [{"s": p["s"], "e": p["e"], "r": round(p["ret"], 4),
+                         "t": p["trig"]} for p in periods]
     return {
         "n_periods": len(periods),
         "n_traded": len(traded),
@@ -341,5 +357,5 @@ def review_b(bars: list[dict], fee: float = R.BASE_FEE, code: str = "", budget: 
         "total_ret": total_ret,
         "max_dd": _max_dd(strat) if strat else 0.0,
         "triggers": (mean(p["trig"] for p in periods)) if periods else 0.0,
-        "daily": _daily_from(bars, start, budget, dates, strat),
+        "daily": daily,
     }

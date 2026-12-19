@@ -188,10 +188,41 @@ h1{font-size:48px;line-height:1;letter-spacing:-.035em;margin:7px 0 0;font-weigh
       var svg=box.querySelector('svg'); if(!svg) return;
       var tip=panel.querySelector('.ctip'), rng=panel.querySelector('.zr');
       var btns=panel.querySelectorAll('.zbtns button');
+      var statsEl=panel.querySelector('.rstats'), kind=panel.getAttribute('data-mode');
       var W=700,H=252,xl=46,xr=692,yt=18,yb=200;
       var N=d.dates.length, lo=0, hi=N-1, drag=0, sx=0, slo=0, shi=0;
       function stepY(sp){var c=[1,2,5,10,20,25,50,100,200,250,500];for(var i=0;i<c.length;i++){if(sp/c[i]<=5)return c[i];}return 1000;}
       function r2(v){return Math.round(v*100)/100;}
+      function pct(x){return (x<0?'−':'+')+Math.abs(x*100).toFixed(2)+'%';}
+      function dd(x){return x>=-0.0005?'0.0%':'−'+Math.abs(x*100).toFixed(1)+'%';}
+      function calcStats(l,h){
+        var s=d.strat, ret=s[h]/s[l]-1, pk=s[l], mdd=0, i, v, q;
+        for(i=l;i<=h;i++){v=s[i]; if(v>pk)pk=v; q=v/pk-1; if(q<mdd)mdd=q;}
+        var a=d.dates[l], b=d.dates[h], full=(l===0&&h===N-1);
+        var rl=full?'4 年总收益':'区间收益', parts=[], n, sum, w, i2;
+        if(kind==='a'){
+          var tr=[], od=d.orders||[];
+          var tla=d.trades||[]; n=0; sum=0; w=0;
+          for(i=0;i<tla.length;i++){var t=tla[i]; if(t.d>=a&&t.d<=b){n++; sum+=t.ret; if(t.ret>0)w++;}}
+          var mo=0; for(i=0;i<od.length;i++){if(od[i]>=a&&od[i]<=b)mo++;}
+          parts=['成交 <b>'+n+'</b> 笔（发单 <b>'+mo+'</b> 张）','胜率 <b>'+(n?(w/n*100).toFixed(0)+'%':'—')+'</b>',
+                 '平均每笔 <b>'+(n?pct(sum/n):'—')+'</b>',rl+' <b>'+pct(ret)+'</b>','最大回撤 <b>'+dd(mdd)+'</b>'];
+        }else{
+          var ps=d.periods||[]; n=0; sum=0; w=0; var nt=0, st=0;
+          for(i=0;i<ps.length;i++){var p=ps[i]; if(p.e>=a&&p.e<=b){n++; sum+=p.r; st+=p.t; if(p.t>0){nt++; if(p.r>0)w++;}}}
+          parts=['期数 <b>'+n+'</b>','有成交 <b>'+nt+'</b> 期','期胜率 <b>'+(nt?(w/nt*100).toFixed(0)+'%':'—')+'</b>',
+                 '期均 <b>'+(n?pct(sum/n):'—')+'</b>','每期触发 <b>'+(n?(st/n).toFixed(1):'—')+'</b> 次',
+                 rl+' <b>'+pct(ret)+'</b>','最大回撤 <b>'+dd(mdd)+'</b>'];
+        }
+        return parts.map(function(x){return '<span>'+x+'</span>';}).join('');
+      }
+      function syncStats(){
+        if(!statsEl) return;
+        if(kind==='a'&&!d.trades) return;
+        if(kind==='b'&&!d.periods) return;
+        if(d.dates.length<2) return;
+        statsEl.innerHTML=calcStats(lo,hi);
+      }
       function draw(){
         if(N<2) return;
         if(hi>N-1)hi=N-1; if(lo<0)lo=0;
@@ -227,6 +258,7 @@ h1{font-size:48px;line-height:1;letter-spacing:-.035em;margin:7px 0 0;font-weigh
           var sp=btns[i].getAttribute('data-span');
           btns[i].className=(sp==='all'&&lo===0&&hi===N-1)||(sp!=='all'&&hi===N-1&&Math.abs((hi-lo+1)-(+sp))<8)?'on':'';
         }
+        syncStats();
       }
       for(var i=0;i<btns.length;i++){
         btns[i].onclick=function(){
