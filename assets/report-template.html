@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}}</title>
+<style>
+:root{
+  --bg:#eae7df; --paper:#fcfbf7; --ink:#101211; --muted:#676861; --faint:#a3a39b;
+  --hair:#d9d6cb; --line-soft:#e7e4da; --red:#cf2f25; --gn:#1c7a4a;
+  --c1:#cf2f25; --c2:#1b1b1b; --c3:#8c8c84;
+  --sans:"Helvetica Neue",Helvetica,Arial,"PingFang SC","Microsoft YaHei",sans-serif;
+  --num:"Helvetica Neue",Helvetica,Arial,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:13px;line-height:1.55;-webkit-font-smoothing:antialiased}
+.frame{max-width:1000px;margin:26px auto;background:var(--paper);border:1px solid var(--ink)}
+.masthead{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:12px 34px;border-bottom:1px solid var(--ink);font-size:10.5px;color:var(--muted)}
+.masthead .l{display:flex;align-items:center;gap:8px;min-width:0}
+.masthead .sq{width:7px;height:7px;background:var(--red);flex:none}
+.masthead .brand{color:var(--ink);font-weight:700;letter-spacing:.12em}
+.masthead .sep{color:var(--faint)}
+.masthead .r{font-family:var(--num);letter-spacing:.04em;white-space:nowrap}
+.inner{padding:24px 34px 20px}
+.top{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap}
+.tiny{font-size:10.5px;letter-spacing:.06em;color:var(--muted)}
+h1{font-size:48px;line-height:1;letter-spacing:-.035em;margin:7px 0 0;font-weight:700}
+.quote{text-align:right}
+.px{font-size:46px;font-weight:700;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.qt{display:flex;justify-content:flex-end;gap:12px;font-size:11px;margin-top:6px}
+.up{color:var(--red);font-family:var(--num);font-weight:700;font-size:13px}
+.dn{color:var(--gn);font-family:var(--num);font-weight:700;font-size:13px}
+.flat{color:var(--muted);font-family:var(--num);font-weight:700;font-size:13px}
+.asof{color:var(--muted)}
+.verdict{display:flex;align-items:baseline;gap:14px;margin-top:18px;border-top:1px solid var(--ink);padding-top:14px;flex-wrap:wrap}
+.vlabel{font-size:11px;letter-spacing:.1em;color:var(--muted)}
+.verdict h2{margin:0;font-size:31px;line-height:1.1;font-weight:700;letter-spacing:-.01em}
+.verdict h2:before{content:"";display:inline-block;width:4px;height:24px;background:var(--red);margin-right:12px;vertical-align:-3px}
+.verdict.nogo h2:before{background:var(--faint)}
+.vwhy{font-size:12px;color:var(--muted);letter-spacing:0}
+.stripe{display:grid;grid-template-columns:repeat(3,1fr);margin-top:16px;border-top:1px solid var(--hair);border-bottom:1px solid var(--hair)}
+.stripe>div{padding:10px 16px 9px;border-left:1px solid var(--hair)}
+.stripe>div:first-child{border-left:0;padding-left:0}
+.stripe span{display:block;font-size:10px;letter-spacing:.1em;color:var(--muted)}
+.stripe b{display:block;font-family:var(--num);font-size:25px;font-weight:700;line-height:1.25;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.stripe b em{font-style:normal;font-family:var(--sans);font-size:11px;font-weight:400;letter-spacing:0;color:var(--muted);margin-left:6px}
+.stripe small{display:block;font-size:10.5px;color:var(--muted);line-height:1.55;margin-top:2px}
+.sec{margin-top:20px}
+.shead{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap;border-bottom:1px solid var(--ink);padding-bottom:5px}
+.shead .num{font-family:var(--num);font-size:11px;font-weight:700;color:var(--red);letter-spacing:.02em}
+.shead h3{margin:0;font-size:14px;font-weight:700;letter-spacing:.06em}
+.shead .hint{margin-left:auto;font-size:10.5px;color:var(--muted);letter-spacing:0}
+.ph,.pr{display:grid;grid-template-columns:42px 1.3fr .65fr .9fr .8fr;gap:10px;align-items:baseline}
+.ph{font-size:10px;letter-spacing:.08em;color:var(--muted);padding:7px 0 3px}
+.pr{padding:9px 0 8px;border-bottom:1px solid var(--hair)}
+.btag{font-family:var(--num);font-size:12px;font-weight:700;color:var(--muted);letter-spacing:.02em}
+.buy b{font-family:var(--num);font-size:36px;font-weight:700;letter-spacing:-.035em;line-height:1;font-variant-numeric:tabular-nums}
+.buy i{font-style:normal;font-family:var(--num);font-size:12px;color:var(--muted);margin-left:6px}
+.qty,.amt{font-family:var(--num);font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
+.qty i,.amt i{font-style:normal;font-size:10px;font-weight:400;color:var(--muted);margin-left:2px}
+.sell{text-align:right;white-space:nowrap}
+.sell em{font-style:normal;font-size:13px;color:var(--muted);margin-right:7px}
+.sell b{font-family:var(--num);font-size:28px;font-weight:700;letter-spacing:-.03em;line-height:1;color:var(--red);font-variant-numeric:tabular-nums}
+.total{display:flex;flex-wrap:wrap;gap:4px 22px;justify-content:flex-end;font-size:11px;color:var(--muted);padding-top:8px}
+.total b{font-family:var(--num);color:var(--ink);font-weight:700;font-size:12.5px}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);margin-top:10px}
+.step{padding:0 18px;border-left:1px solid var(--hair)}
+.step:first-child{border-left:0;padding-left:0}
+.step .n{display:block;font-family:var(--num);font-size:18px;font-weight:700;letter-spacing:-.01em;color:var(--faint);line-height:1}
+.step b{display:block;font-size:12.5px;font-weight:700;margin-top:3px}
+.step p{margin:3px 0 0;font-size:11.5px;line-height:1.55;color:var(--muted)}
+.feehz{margin-top:8px;border-top:1px solid var(--ink)}
+.frow{display:grid;grid-template-columns:82px 132px 1fr 112px;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--hair)}
+.frow.head{font-size:10px;letter-spacing:.08em;color:var(--muted);padding:7px 0 6px;border-bottom:1px solid var(--ink)}
+.frow.head span:last-child{text-align:right}
+.frate{font-size:13px;font-weight:700;letter-spacing:.02em;white-space:nowrap}
+.frate em{font-style:normal;color:var(--red);font-size:10px;font-weight:700;margin-left:5px}
+.fnet{font-family:var(--num);font-size:20px;font-weight:700;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fnet small{font-family:var(--sans);font-size:10px;font-weight:400;color:var(--muted);margin-left:3px}
+.fbarbox{height:7px;background:var(--line-soft);position:relative}
+.fbarbox i{display:block;height:100%;background:var(--ink)}
+.frow.base .frate{color:var(--red)}
+.frow.base .fbarbox i{background:var(--red)}
+.fcost{font-family:var(--num);font-size:12.5px;text-align:right;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.fcost b{font-weight:700;color:var(--ink)}
+.frow.base .fcost b{color:var(--red)}
+.feenote{font-size:10.5px;color:var(--muted);margin-top:8px;line-height:1.6}
+.lg{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:10.5px;color:var(--muted);padding:8px 0 2px}
+.lg i{display:inline-block;width:18px;height:2px;vertical-align:middle;margin-right:6px}
+.chartbox svg{display:block;width:100%;height:auto}
+.bmeta{display:flex;flex-wrap:wrap;gap:4px 24px;font-size:10.5px;color:var(--muted);padding-top:2px}
+.bmeta b{font-family:var(--num);font-size:14px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.foot{margin-top:18px;border-top:1px solid var(--hair);padding-top:8px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-end;font-size:10px;color:var(--muted)}
+.disc{line-height:1.7;max-width:720px}
+.sign{white-space:nowrap;color:var(--muted)}
+.sign i{display:inline-block;width:92px;border-bottom:1px solid var(--ink);height:11px;margin:0 14px 0 5px;vertical-align:-2px}
+.sign i.short{width:64px}
+@media(max-width:860px){
+  .frame{margin:0;border-left:0;border-right:0}
+  .masthead{padding:11px 20px}
+  .inner{padding:20px 20px 17px}
+  h1{font-size:40px}
+  .px{font-size:38px}
+  .verdict h2{font-size:26px}
+  .pr{grid-template-columns:36px 1.25fr .6fr .85fr .75fr}
+  .buy b{font-size:32px}
+  .sell b{font-size:25px}
+  .frow{grid-template-columns:76px 126px 1fr 104px;gap:10px}
+}
+@media(max-width:640px){
+  .masthead{padding:10px 14px;font-size:10px}
+  .masthead .sep{display:none}
+  .inner{padding:17px 14px 15px}
+  h1{font-size:38px}
+  .px{font-size:34px}
+  .verdict{margin-top:15px;padding-top:11px}
+  .verdict h2{font-size:24px}
+  .verdict h2:before{height:20px;width:3px;margin-right:9px;vertical-align:-2px}
+  .stripe{grid-template-columns:1fr 1fr}
+  .stripe>div{padding:9px 12px 8px}
+  .stripe>div:nth-child(3){border-left:0;padding-left:0;border-top:1px solid var(--hair);grid-column:1/3}
+  .ph{display:none}
+  .pr{grid-template-columns:30px 1fr auto;row-gap:2px;padding:8px 0}
+  .btag{grid-row:1/3;align-self:center}
+  .buy{grid-column:2;grid-row:1}
+  .sell{grid-column:3;grid-row:1}
+  .qty{grid-column:2;grid-row:2;text-align:left;color:var(--muted);font-size:11px}
+  .amt{grid-column:3;grid-row:2;text-align:right;color:var(--muted);font-size:11px}
+  .buy b{font-size:29px}
+  .sell b{font-size:23px}
+  .total{justify-content:flex-start}
+  .steps{grid-template-columns:1fr}
+  .step{border-left:0;padding:7px 0 0;border-top:1px solid var(--hair);margin-top:8px}
+  .step:first-child{border-top:0;margin-top:0;padding-top:0}
+  .frow{grid-template-columns:58px 1fr auto;column-gap:10px;row-gap:5px;padding:8px 0}
+  .frow.head{display:none}
+  .frate{grid-column:1;grid-row:1/3;align-self:center}
+  .fnet{grid-column:2;grid-row:1}
+  .fcost{grid-column:3;grid-row:1;text-align:right}
+  .fbarbox{grid-column:2/4;grid-row:2}
+  .feehz .frow:nth-child(2){border-top:1px solid var(--hair)}
+}
+</style>
+</head>
+<body>
+<div class="frame">
+  <div class="masthead">
+    <div class="l"><span class="sq"></span><span class="brand">SMART TRADING ORDER</span><span class="sep">/</span><span>投顾工作底稿 · 智能交易推荐单</span></div>
+    <div class="r">{{NO}}</div>
+  </div>
+  <div class="inner">
+    <header class="top">
+      <div>
+        <div class="tiny">{{TINY}}</div>
+        <h1>{{NAME}}</h1>
+      </div>
+      <div class="quote">
+        <div class="px">{{PX}}</div>
+        <div class="qt"><span class="{{CHG_CLASS}}">{{CHG_TEXT}}</span><span class="asof">{{ASOF}}</span></div>
+      </div>
+    </header>
+
+    <section class="verdict{{VERDICT_CLASS}}">
+      <div class="vlabel">操作建议</div>
+      <h2>{{VERDICT}}</h2>
+      {{WHY_BLOCK}}
+    </section>
+
+    <div class="stripe">
+      <div><span>失效线</span><b>{{INVALID_LINE}}</b><small>收盘跌破即终止本期 · 次日开盘了结</small></div>
+      <div><span>有效期</span><b>{{VALID_DAYS}}<em>至 {{VALID_TO}}</em></b><small>{{VALID_NOTE}}</small></div>
+      <div><span>预算</span><b>{{BUDGET_WAN}} 万</b><small>{{BUDGET_NOTE}}</small></div>
+    </div>
+
+    <section class="sec">
+      <div class="shead"><span class="num">01</span><h3>关键参数</h3><span class="hint">客户照此填单</span></div>
+      <div class="ph"><span>档位</span><span>买入触发 → 委托</span><span>股数</span><span>金额</span><span>对应卖出</span></div>
+      {{PARAM_ROWS}}
+      <div class="total">{{TOTAL_LINE}}</div>
+    </section>
+
+    <section class="sec">
+      <div class="shead"><span class="num">02</span><h3>执行</h3><span class="hint">三条照做</span></div>
+      <div class="steps">
+        <div class="step"><span class="n">01</span><b>挂买</b><p>收盘后挂 3 张定价买入，委托价＝触发价＋0.02。</p></div>
+        <div class="step"><span class="n">02</span><b>补卖</b><p>成交后 T+1 起补挂同数量卖单。</p></div>
+        <div class="step"><span class="n">03</span><b>复核</b><p>触及失效线即终止；到期复核：续挂 / 改档 / 撤单。</p></div>
+      </div>
+    </section>
+
+    <section class="sec">
+      <div class="shead"><span class="num">03</span><h3>费率影响</h3><span class="hint">全佣（含过户费）· 15 万预算净收益 · 柱长＝费用</span></div>
+      {{FEE_TABLE}}
+      <div class="feenote">{{FEE_NOTE}}</div>
+    </section>
+
+    <section class="sec">
+      <div class="shead"><span class="num">04</span><h3>本票体检</h3><span class="hint">{{REVIEW_HINT}}</span></div>
+      <div class="lg">{{LEGEND}}</div>
+      <div class="chartbox">{{CHART_SVG}}</div>
+      <div class="bmeta">{{BMETA}}</div>
+    </section>
+
+    <footer class="foot">
+      <div class="disc">{{FOOT_DISC}}</div>
+      <div class="sign">投顾签章<i></i>日期<i class="short"></i></div>
+    </footer>
+  </div>
+</div>
+</body>
+</html>
