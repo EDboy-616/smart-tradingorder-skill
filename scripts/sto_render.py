@@ -1,6 +1,7 @@
 """把参数包 + 本票体检结果填进 v5 模板，生成单文件 HTML。纯字符串处理，确定性。"""
 from __future__ import annotations
 
+import json
 import math
 from pathlib import Path
 
@@ -42,65 +43,82 @@ def _nice_step(span: float) -> float:
     return 1000.0
 
 
-def build_chart_svg(dates: list[str], curves: list[dict]) -> str:
+def build_zoom_svg(dates: list[str], strat: list[float], bench: list[float] | None) -> str:
+    """首屏静态曲线（全部时间窗）；缩放 / 平移由页面内脚本按同一口径重绘。"""
     width, height = 700, 252
-    xl, xr, yt, yb = 46.0, 692.0, 20.0, 200.0
-    vals = [v for c in curves for v in c["values"] if v is not None]
-    if not vals or not dates:
+    xl, xr, yt, yb = 46.0, 692.0, 18.0, 200.0
+    n = len(dates)
+    if not n:
         return ""
+    vals = list(strat) + ([v for v in bench if v is not None] if bench else [])
     lo, hi = min(vals), max(vals)
-    pad = (hi - lo) * 0.08 or max(1.0, hi * 0.02)
+    pad = (hi - lo) * 0.08 or 1.0
     lo, hi = lo - pad, hi + pad
     step = _nice_step(hi - lo)
     y0 = math.floor(lo / step) * step
     y1 = math.ceil(hi / step) * step
-    n = len(dates)
 
     def x_at(i: int) -> float:
         return xl if n <= 1 else xl + (xr - xl) * i / (n - 1)
 
     def y_at(v: float) -> float:
-        if y1 <= y0:
-            return (yt + yb) / 2
-        return yt + (y1 - v) / (y1 - y0) * (yb - yt)
+        return (yt + yb) / 2 if y1 <= y0 else yt + (y1 - v) / (y1 - y0) * (yb - yt)
 
     parts = [
         f'<svg viewBox="0 0 {width} {height}" width="100%" role="img" aria-label="本票体检净值曲线">',
         "<title>本票体检：策略净值与该票持有对比</title>",
-        "<desc>该票 2023 年以来按规则 r0 的信号逐期回放，与买入持有对比，起点归一为 100。</desc>",
+        "<desc>该票 2023 年以来按规则 r0 的信号逐期回放，与买入持有（含分红）对比，起点归一为 100。</desc>",
     ]
-    ticks = []
     v = y0
     while v <= y1 + 1e-9:
-        ticks.append(v)
-        v += step
-    for tv in ticks:
-        yy = y_at(tv)
+        yy = y_at(v)
         parts.append(
             f'<line x1="{xl:.0f}" y1="{yy:.1f}" x2="{xr:.0f}" y2="{yy:.1f}" stroke="var(--line-soft)" stroke-width="1"/>'
-            f'<text x="{xl - 8:.0f}" y="{yy + 4:.1f}" text-anchor="end" font-size="11" fill="var(--muted)">{_num(round(tv, 2))}</text>'
+            f'<text x="{xl - 6:.0f}" y="{yy + 3.5:.1f}" text-anchor="end" font-size="11" fill="var(--muted)">{_num(round(v, 2))}</text>'
         )
-    for c in curves:
-        if not c["values"]:
-            continue
-        pts = " ".join(f"{x_at(i):.1f},{y_at(v):.1f}" for i, v in enumerate(c["values"]))
-        dash = ' stroke-dasharray="5 3"' if c.get("dash") else ""
+        v += step
+    if bench:
+        pts = " ".join(f"{x_at(i):.1f},{y_at(v):.1f}" for i, v in enumerate(bench) if v is not None)
+        if pts:
+            parts.append(f'<polyline points="{pts}" fill="none" stroke="var(--c2)" stroke-width="1.5"/>')
+    pts = " ".join(f"{x_at(i):.1f},{y_at(v):.1f}" for i, v in enumerate(strat))
+    parts.append(f'<polyline points="{pts}" fill="none" stroke="var(--c1)" stroke-width="2"/>')
+    for i in range(5):
+        k = round((n - 1) * i / 4)
+        anchor = "start" if i == 0 else ("end" if i == 4 else "middle")
         parts.append(
-            f'<polyline points="{pts}" fill="none" stroke="{c["stroke"]}" stroke-width="{c.get("width", 1.6)}"{dash}/>'
-        )
-    label_idx = sorted({0, (n - 1) // 4, (n - 1) // 2, 3 * (n - 1) // 4, n - 1}) if n > 1 else [0]
-    for i in label_idx:
-        label = dates[i][:7].replace("-", ".")
-        anchor = "middle"
-        if i == 0:
-            anchor = "start"
-        if i == n - 1:
-            anchor = "end"
-        parts.append(
-            f'<text x="{x_at(i):.1f}" y="{height - 16}" text-anchor="{anchor}" font-size="11" fill="var(--muted)">{label}</text>'
+            f'<text x="{x_at(k):.1f}" y="{height - 16}" text-anchor="{anchor}" font-size="11" fill="var(--muted)">{dates[k][:7].replace("-", ".")}</text>'
         )
     parts.append("</svg>")
     return "".join(parts)
+
+
+def _compare_cards(pack: dict, review: dict) -> str:
+    bs = review.get("bench_stats")
+    win_txt = f'{review["win_rate"] * 100:.0f}%' if review.get("win_rate") is not None else "—"
+
+    def card(title, sub, rows):
+        body = "".join(f'<div class="cr"><span>{k}</span><b>{v}</b></div>' for k, v in rows)
+        return f'<div class="cc"><h4>{title}<em>{sub}</em></h4>{body}</div>'
+
+    a_rows = [
+        ("累计", _pct(review["total_ret"])),
+        ("最大回撤", _dd(review["max_dd"])),
+        ("最长套牢", f'{review["eq_lw_len"]} 期' if review.get("eq_lw_len") else "—"),
+        ("平均每期 · 胜率", f'{_pct(review["avg_ret"]) if review["avg_ret"] is not None else "—"} · {win_txt}'),
+        ("期数 · 成交", f'{review["n_periods"]} · {review["n_traded"]}'),
+    ]
+    out = card("滚动条件单（本票体检）", "日线近似 · 万2 佣金", a_rows)
+    if bs:
+        b_rows = [
+            ("累计（含分红）", _pct(bs["total"])),
+            ("最大回撤", f'{_dd(bs["max_dd"])}（{bs["dd_peak_date"]}→{bs["dd_trough_date"]}）'),
+            ("最长套牢", f'{bs["lw_len"]} 交易日' + (f'（{bs["lw_start"]}→{bs["lw_end"]}）' if bs["recovered"] else f'（自 {bs["lw_start"]}，未回本）')),
+            ("区间高 / 低", f'{bs["hi"]:.2f} / {bs["lo"]:.2f}'),
+            ("区间", f'{bs["start"][:7]} – {bs["end"][:7]}'),
+        ]
+        out += card("买入持有（含分红）", f'现价 {pack["close"]:.2f}（{pack["date"]}）', b_rows)
+    return out
 
 
 def render_html(pack: dict, review: dict, meta: dict) -> str:
@@ -218,31 +236,29 @@ def render_html(pack: dict, review: dict, meta: dict) -> str:
         mon_items = "<li><b>不做</b>无需监控；等下一交易日重新评估。</li>"
 
     review_hint = "该票 2023 年以来信号回放 · 日线近似 · 万2 佣金 · 样本小"
+    daily = review.get("daily")
     legend = '<span><i style="background:var(--c1)"></i>策略 · 本票信号（每期 15 万滚动）</span>'
-    if review.get("bench"):
+    if daily and daily.get("bench"):
         legend += '<span><i style="background:var(--c2)"></i>该票持有（含分红）</span>'
-
-    dates = review.get("points_date") or []
-    curves = []
-    if review["n_periods"] > 0 and dates and review.get("equity"):
-        curves.append({"values": [v * 100.0 for v in review["equity"]], "stroke": "var(--c1)", "width": 2})
-        if review.get("bench"):
-            curves.append({"values": [v * 100.0 for v in review["bench"]], "stroke": "var(--c2)", "width": 1.6})
-    chart_svg = build_chart_svg(dates, curves) if curves else "<div style=\"font-size:12px;color:var(--muted);padding:18px 0\">样本期内未出现合格信号。</div>"
-    if not curves:
+    zoom_range = ""
+    chart_json = "null"
+    cmp_cards = ""
+    if daily and review["n_periods"] > 0:
+        chart_svg = build_zoom_svg(daily["dates"], daily["strat"], daily.get("bench"))
+        zoom_range = f'{daily["dates"][0]} → {daily["dates"][-1]} · {len(daily["dates"])} 交易日'
+        chart_json = json.dumps(daily, ensure_ascii=False, separators=(",", ":"))
+        cmp_cards = _compare_cards(pack, review)
+    else:
         legend = ""
+        chart_svg = '<div style="font-size:12px;color:var(--muted);padding:18px 0">样本期内未出现合格信号。</div>'
 
-    if review["n_periods"] > 0:
-        win_txt = f"{review['win_rate'] * 100:.0f}%" if review.get("win_rate") is not None else "—"
+    if daily and review["n_periods"] > 0:
         bmeta = (
-            f'<span>期数 <b>{review["n_periods"]}</b> 期</span>'
-            f'<span>成交 <b>{review["n_traded"]}</b> 期</span>'
-            f'<span>胜率 <b>{win_txt}</b></span>'
-            f'<span>平均每期 <b>{_pct(review["avg_ret"])}</b></span>'
-            f'<span>累计 <b>{_pct(review["total_ret"])}</b></span>'
-            f'<span>最大回撤 <b>{_dd(review["max_dd"])}</b></span>'
-            f'<span>样本 <b>{(review.get("start_date") or "")[:7].replace("-", ".")}–{(review.get("end_date") or "")[:7].replace("-", ".")}</b></span>'
+            f'<span>样本 {daily["dates"][0]} → {daily["dates"][-1]} · {len(daily["dates"])} 交易日 · '
+            "策略＝每期 15 万复利 · 持有＝起点买入、含分红</span>"
         )
+    elif review["n_periods"] > 0:
+        bmeta = '<span>样本期内无可用日线序列</span>'
     else:
         bmeta = '<span>样本期内无合格信号</span>'
 
@@ -295,6 +311,9 @@ def render_html(pack: dict, review: dict, meta: dict) -> str:
         "{{REVIEW_HINT}}": review_hint,
         "{{LEGEND}}": legend,
         "{{CHART_SVG}}": chart_svg,
+        "{{ZOOM_RANGE}}": zoom_range,
+        "{{CHART_JSON}}": chart_json,
+        "{{CMP_CARDS}}": cmp_cards,
         "{{BMETA}}": bmeta,
         "{{FOOT_DISC}}": disc,
     }

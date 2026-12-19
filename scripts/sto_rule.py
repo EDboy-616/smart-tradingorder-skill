@@ -392,6 +392,34 @@ def run_review(bars: list[dict], fee: float = BASE_FEE, budget: float = BUDGET_T
     return periods
 
 
+def _underwater(vals: list[float]) -> dict:
+    """最大回撤与最长水下（套牢）段；返回下标。"""
+    peak, peak_i = vals[0], 0
+    max_dd, dd_p, dd_t = 0.0, 0, 0
+    run_start = None
+    best_len, best_s, best_e = 0, 0, 0
+    recovered = True
+    for i, v in enumerate(vals):
+        if v >= peak - 1e-12:
+            if run_start is not None:
+                if i - run_start > best_len:
+                    best_len, best_s, best_e = i - run_start, run_start, i
+                run_start = None
+            peak, peak_i = v, i
+        else:
+            if run_start is None:
+                run_start = peak_i
+            dd = v / peak - 1.0
+            if dd < max_dd:
+                max_dd, dd_p, dd_t = dd, peak_i, i
+    if run_start is not None:
+        recovered = False
+        if len(vals) - 1 - run_start > best_len:
+            best_len, best_s, best_e = len(vals) - 1 - run_start, run_start, len(vals) - 1
+    return {"max_dd": max_dd, "dd_peak_i": dd_p, "dd_trough_i": dd_t,
+            "lw_len": best_len, "lw_start": best_s, "lw_end": best_e, "recovered": recovered}
+
+
 def summarize(periods: list[dict], bars: list[dict], bench: list[dict] | None) -> dict:
     closed = [p for p in periods if p["status"] == "closed"]
     running = [p for p in periods if p["status"] != "closed"]
@@ -413,25 +441,51 @@ def summarize(periods: list[dict], bars: list[dict], bench: list[dict] | None) -
     bench_map = {b["date"]: b["close"] for b in (bench or [])}
     bench_vals = None
     if bench_map and len(pts_idx) > 0:
-        base_date = bars[pts_idx[0]]["date"]
-        base = bench_map.get(base_date)
+        base = bench_map.get(bars[pts_idx[0]]["date"])
         if base:
-            vals = []
-            ok = True
-            for k in pts_idx:
-                v = bench_map.get(bars[k]["date"])
-                if v is None:
-                    ok = False
-                    break
-                vals.append(v / base)
-            if ok:
-                bench_vals = vals
+            vals = [bench_map.get(bars[k]["date"]) for k in pts_idx]
+            if all(v is not None for v in vals):
+                bench_vals = [v / base for v in vals]
 
     exit_counts: dict[str, int] = {}
     for p in traded:
         for k, v in (p.get("exits") or {}).items():
             exit_counts[k] = exit_counts.get(k, 0) + v
 
+    daily = None
+    bench_stats = None
+    if closed:
+        i0, i1 = pts_idx[0], len(bars) - 1
+        dts = [bars[k]["date"] for k in range(i0, i1 + 1)]
+        step_eq = {p["end_idx"]: eq[idx + 1] * 100.0 for idx, p in enumerate(closed)}
+        cur = 100.0
+        strat_d = []
+        for k in range(i0, i1 + 1):
+            if k in step_eq:
+                cur = step_eq[k]
+            strat_d.append(round(cur, 2))
+        base = bench_map.get(bars[i0]["date"]) if bench_map else None
+        bench_d = None
+        if base:
+            vals_d = [bench_map.get(bars[k]["date"]) for k in range(i0, i1 + 1)]
+            if all(v is not None for v in vals_d):
+                bench_d = [round(v / base * 100.0, 2) for v in vals_d]
+                uw = _underwater(vals_d)
+                seg = bars[i0:i1 + 1]
+                hi_b = max(seg, key=lambda x: x["high"])
+                lo_b = min(seg, key=lambda x: x["low"])
+                bench_stats = {
+                    "total": vals_d[-1] / vals_d[0] - 1.0,
+                    "max_dd": uw["max_dd"],
+                    "dd_peak_date": dts[uw["dd_peak_i"]], "dd_trough_date": dts[uw["dd_trough_i"]],
+                    "lw_len": uw["lw_len"], "lw_start": dts[uw["lw_start"]], "lw_end": dts[uw["lw_end"]],
+                    "recovered": uw["recovered"],
+                    "hi": hi_b["high"], "hi_date": hi_b["date"], "lo": lo_b["low"], "lo_date": lo_b["date"],
+                    "start": dts[0], "end": dts[-1],
+                }
+        daily = {"dates": dts, "strat": strat_d, "bench": bench_d}
+
+    uw_eq = _underwater(eq) if len(eq) > 1 else None
     return {
         "n_periods": len(closed),
         "n_traded": len(traded),
@@ -446,4 +500,9 @@ def summarize(periods: list[dict], bars: list[dict], bench: list[dict] | None) -
         "bench": bench_vals,
         "start_date": bars[pts_idx[0]]["date"] if pts_idx else None,
         "end_date": bars[pts_idx[-1]]["date"] if pts_idx else None,
+        "daily": daily,
+        "bench_stats": bench_stats,
+        "eq_lw_len": uw_eq["lw_len"] if uw_eq else 0,
+        "eq_lw_start": [bars[k]["date"] for k in pts_idx][uw_eq["lw_start"]] if uw_eq and uw_eq["lw_len"] else None,
+        "eq_lw_end": [bars[k]["date"] for k in pts_idx][uw_eq["lw_end"]] if uw_eq and uw_eq["lw_len"] else None,
     }

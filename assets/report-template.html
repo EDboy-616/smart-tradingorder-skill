@@ -95,6 +95,25 @@ h1{font-size:48px;line-height:1;letter-spacing:-.035em;margin:7px 0 0;font-weigh
 .mon b{color:var(--ink);font-weight:700;margin-right:8px}
 .foot{margin-top:18px;border-top:1px solid var(--hair);padding-top:8px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-end;font-size:10px;color:var(--muted)}
 .disc{line-height:1.7;max-width:720px}
+.zbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0 2px;font-size:10.5px;color:var(--muted)}
+.zbar .zl{letter-spacing:.04em}
+.zbtns{display:inline-flex;gap:4px;flex-wrap:wrap}
+.zbtns button{font:inherit;font-size:10.5px;line-height:1.4;padding:2px 9px;border:1px solid var(--hair);background:transparent;color:var(--ink);cursor:pointer;border-radius:0}
+.zbtns button.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.zr{margin-left:auto;font-family:var(--num);white-space:nowrap}
+.chartbox{position:relative;cursor:grab;user-select:none}
+.chartbox:active{cursor:grabbing}
+.ctip{position:absolute;display:none;pointer-events:none;background:var(--paper);border:1px solid var(--ink);padding:4px 8px;font-size:10.5px;line-height:1.6;color:var(--ink);white-space:nowrap;z-index:5}
+.ctip b{font-family:var(--num);font-weight:700;margin-left:8px}
+.cmp{display:grid;grid-template-columns:1fr 1fr;margin-top:12px;border-top:1px solid var(--ink)}
+.cmp .cc{padding:9px 0 4px 16px;border-left:1px solid var(--hair)}
+.cmp .cc:first-child{border-left:0;padding-left:0}
+.cmp h4{margin:0 0 4px;font-size:11.5px;font-weight:700;letter-spacing:.04em}
+.cmp h4 em{font-style:normal;font-weight:400;font-size:10px;color:var(--muted);margin-left:6px}
+.cmp .cr{display:flex;justify-content:space-between;gap:10px;font-size:11px;color:var(--muted);padding:2.5px 0;border-bottom:1px dotted var(--hair)}
+.cmp .cr:last-child{border-bottom:0}
+.cmp .cr b{font-family:var(--num);font-size:13px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;text-align:right}
+
 @media(max-width:860px){
   .frame{margin:0;border-left:0;border-right:0}
   .masthead{padding:11px 20px}
@@ -139,6 +158,10 @@ h1{font-size:48px;line-height:1;letter-spacing:-.035em;margin:7px 0 0;font-weigh
   .fcost{grid-column:3;grid-row:1;text-align:right}
   .fbarbox{grid-column:2/4;grid-row:2}
   .feehz .frow:nth-child(2){border-top:1px solid var(--hair)}
+  .cmp{grid-template-columns:1fr}
+  .cmp .cc{border-left:0;padding-left:0;border-top:1px solid var(--hair);padding-top:8px}
+  .cmp .cc:first-child{border-top:0;padding-top:0}
+  .zr{margin-left:0}
 }
 </style>
 </head>
@@ -197,9 +220,25 @@ h1{font-size:48px;line-height:1;letter-spacing:-.035em;margin:7px 0 0;font-weigh
 
     <section class="sec">
       <div class="shead"><span class="num">05</span><h3>本票体检</h3><span class="hint">{{REVIEW_HINT}}</span></div>
+      <div class="zbar">
+        <span class="zl">时间轴 · 滚轮缩放 / 拖动平移</span>
+        <span class="zbtns">
+          <button type="button" data-span="all" class="on">全部</button>
+          <button type="button" data-span="730">3 年</button>
+          <button type="button" data-span="245">1 年</button>
+          <button type="button" data-span="120">6 月</button>
+          <button type="button" data-span="60">3 月</button>
+        </span>
+        <span class="zr" id="zrange">{{ZOOM_RANGE}}</span>
+      </div>
+      <div class="chartbox" id="cbox">
+        {{CHART_SVG}}
+        <div class="ctip" id="ctip"></div>
+      </div>
       <div class="lg">{{LEGEND}}</div>
-      <div class="chartbox">{{CHART_SVG}}</div>
       <div class="bmeta">{{BMETA}}</div>
+      <div class="cmp">{{CMP_CARDS}}</div>
+      <script id="cdata" type="application/json">{{CHART_JSON}}</script>
     </section>
 
     <footer class="foot">
@@ -207,5 +246,91 @@ h1{font-size:48px;line-height:1;letter-spacing:-.035em;margin:7px 0 0;font-weigh
     </footer>
   </div>
 </div>
+<script>
+(function(){
+  var el=document.getElementById('cdata'); if(!el) return;
+  var d=JSON.parse(el.textContent); if(!d||!d.dates||!d.dates.length) return;
+  var box=document.getElementById('cbox'); if(!box) return;
+  var svg=box.querySelector('svg'); if(!svg) return;
+  var W=700,H=252,xl=46,xr=692,yt=18,yb=200;
+  var N=d.dates.length, lo=0, hi=N-1, drag=0, sx=0, slo=0, shi=0;
+  var tip=document.getElementById('ctip'), rng=document.getElementById('zrange');
+  var btns=document.querySelectorAll('.zbtns button');
+  function stepY(sp){var c=[1,2,5,10,20,25,50,100,200,250,500];for(var i=0;i<c.length;i++){if(sp/c[i]<=5)return c[i];}return 1000;}
+  function r2(v){return Math.round(v*100)/100;}
+  function draw(){
+    if(N<2) return;
+    if(hi>N-1)hi=N-1; if(lo<0)lo=0;
+    if(hi-lo<4){hi=Math.min(N-1,lo+4); if(hi-lo<4)lo=Math.max(0,hi-4);}
+    var mn=Infinity,mx=-Infinity,i,a,b;
+    for(i=lo;i<=hi;i++){
+      a=d.strat[i]; if(a<mn)mn=a; if(a>mx)mx=a;
+      if(d.bench){b=d.bench[i]; if(b!=null){if(b<mn)mn=b; if(b>mx)mx=b;}}
+    }
+    var pad=(mx-mn)*0.08||1; mn-=pad; mx+=pad;
+    var st=stepY(mx-mn), y0=Math.floor(mn/st)*st, y1=Math.ceil(mx/st)*st;
+    function X(k){return xl+(xr-xl)*(k-lo)/(hi-lo);}
+    function Y(v){return yt+(y1-v)/(y1-y0)*(yb-yt);}
+    var s='',tk;
+    for(tk=y0;tk<=y1+1e-9;tk+=st){
+      s+='<line x1="46" y1="'+Y(tk).toFixed(1)+'" x2="692" y2="'+Y(tk).toFixed(1)+'" stroke="var(--line-soft)" stroke-width="1"/><text x="40" y="'+(Y(tk)+3.5).toFixed(1)+'" text-anchor="end" font-size="11" fill="var(--muted)">'+r2(tk)+'</text>';
+    }
+    var pb='',ps='';
+    for(i=lo;i<=hi;i++){
+      var xx=X(i).toFixed(1);
+      ps+=xx+','+Y(d.strat[i]).toFixed(1)+' ';
+      if(d.bench&&d.bench[i]!=null)pb+=xx+','+Y(d.bench[i]).toFixed(1)+' ';
+    }
+    if(pb)s+='<polyline points="'+pb+'" fill="none" stroke="var(--c2)" stroke-width="1.5"/>';
+    s+='<polyline points="'+ps+'" fill="none" stroke="var(--c1)" stroke-width="2"/>';
+    for(i=0;i<5;i++){
+      var k=Math.round(lo+(hi-lo)*i/4);
+      s+='<text x="'+X(k).toFixed(1)+'" y="'+(H-16)+'" text-anchor="'+(i===0?'start':(i===4?'end':'middle'))+'" font-size="11" fill="var(--muted)">'+d.dates[k].slice(0,7).replace('-','.')+'</text>';
+    }
+    svg.innerHTML=s;
+    if(rng)rng.textContent=d.dates[lo]+' → '+d.dates[hi]+' · '+(hi-lo+1)+' 交易日';
+    for(i=0;i<btns.length;i++){
+      var sp=btns[i].getAttribute('data-span');
+      btns[i].className=(sp==='all'&&lo===0&&hi===N-1)||(sp!=='all'&&hi===N-1&&Math.abs((hi-lo+1)-(+sp))<8)?'on':'';
+    }
+  }
+  for(var i=0;i<btns.length;i++){
+    btns[i].onclick=function(){
+      var sp=this.getAttribute('data-span');
+      if(sp==='all'){lo=0;hi=N-1;}else{hi=N-1;lo=Math.max(0,hi-(+sp)+1);}
+      draw();
+    };
+  }
+  svg.addEventListener('wheel',function(e){
+    e.preventDefault();
+    var r=svg.getBoundingClientRect(), fx=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width));
+    var idx=lo+fx*(hi-lo), span=(hi-lo)*(e.deltaY<0?0.8:1.25);
+    if(span<4)span=4; if(span>N-1)span=N-1;
+    var nlo=Math.round(idx-fx*span), nhi=nlo+span;
+    if(nlo<0){nlo=0;nhi=span;} if(nhi>N-1){nhi=N-1;nlo=N-1-span;}
+    lo=Math.round(nlo); hi=Math.round(nhi); draw();
+  },{passive:false});
+  svg.addEventListener('mousedown',function(e){drag=1;sx=e.clientX;slo=lo;shi=hi;e.preventDefault();});
+  window.addEventListener('mousemove',function(e){
+    if(!drag) return;
+    var r=svg.getBoundingClientRect(), span=shi-slo, dx=(e.clientX-sx)/r.width*span;
+    var nlo=Math.round(slo-dx), nhi=nlo+span;
+    if(nlo<0){nlo=0;nhi=span;} if(nhi>N-1){nhi=N-1;nlo=N-1-span;}
+    lo=nlo; hi=nhi; draw();
+  });
+  window.addEventListener('mouseup',function(){drag=0;});
+  svg.addEventListener('mousemove',function(e){
+    if(drag||!tip) return;
+    var r=svg.getBoundingClientRect(), fx=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width));
+    var k=Math.round(lo+fx*(hi-lo));
+    tip.innerHTML='<span>'+d.dates[k]+'</span><b>策略 '+d.strat[k].toFixed(1)+'</b>'+(d.bench&&d.bench[k]!=null?'<b>持有 '+d.bench[k].toFixed(1)+'</b>':'');
+    tip.style.display='block';
+    tip.style.left=Math.min(r.width-170,Math.max(0,e.clientX-r.left+12))+'px';
+    tip.style.top='8px';
+  });
+  svg.addEventListener('mouseleave',function(){if(tip)tip.style.display='none';});
+  draw();
+})();
+</script>
 </body>
 </html>
