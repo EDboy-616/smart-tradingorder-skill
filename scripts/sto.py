@@ -1,11 +1,11 @@
-"""智能交易推荐单 · 命令行入口（规则 v1：两套策略各出一张独立页面）。
+"""智能交易推荐单 · 命令行入口（线 2 一次性条件单：低吸买卡 + 保护卖卡，各出一张独立页面）。
 
 用法：
   python sto.py 600519
   python sto.py 贵州茅台 --out-dir output
   python sto.py 600519 --json
 
-流程：解析代码/名称 -> 拉日线（不复权）-> 两套策略参数包 + 本票体检 -> 各填一份 v5 模板 -> 写两张 HTML（条件单 / 网格交易）。
+流程：解析代码/名称 -> 拉日线（不复权）-> 两张卡（A 低吸买 / C 保护卖）+ 本票体检 -> 各填一份 v5 模板 -> 写两张 HTML。
 同一交易日、同一只票重复运行，输出文件逐字节一致。
 """
 from __future__ import annotations
@@ -45,10 +45,20 @@ def _mode_summary(pk: dict, rv: dict) -> dict:
             "verdict": f'跌 {pk.get("atr_k", 5):g}×ATR 挂单' if pk.get("ok") else "不做",
             "trigger": pk.get("trigger"), "order": pk.get("order"),
             "shares": pk.get("shares"), "amount": pk.get("amount"),
+            "period_no": pk.get("period_no"), "period_date": pk.get("period_date"),
             "valid_D": (pk.get("valid") or {}).get("D"),
             "valid_to": (pk.get("valid") or {}).get("to_date"),
             "next_reset": pk.get("next_reset"),
             "review": {k: rv.get(k) for k in ("n_trades", "n_orders", "win_rate", "avg_ret", "total_ret", "max_dd")},
+        })
+    elif pk["mode"] == "C":
+        out.update({
+            "verdict": f'挂止损 {pk.get("stop_k", 1.5):g}×ATR' if pk.get("ok") else "不做",
+            "base": pk.get("base"), "stop_price": pk.get("stop_price"),
+            "stop_pct": pk.get("stop_pct"), "atr": pk.get("atr"),
+            "valid_D": (pk.get("valid") or {}).get("D"),
+            "valid_to": (pk.get("valid") or {}).get("to_date"),
+            "review": {k: rv.get(k) for k in ("n_trades", "win_rate", "avg_ret", "total_ret", "max_dd")},
         })
     else:
         out.update({
@@ -69,15 +79,15 @@ def run(query: str, out_dir: str, history_start: str = sto_fetch.HISTORY_START) 
 
     bars = sto_fetch.fetch_daily(symbol, start=history_start, fq="")
     pa = M.build_pack_a(bars, name, code)
-    pb = M.build_pack_b(bars, name, code)
+    pc = M.build_pack_c(bars, name, code)
     ra = M.review_a(bars, code=code)
-    rb = M.review_b(bars, code=code)
+    rc = M.review_c(bars, code=code)
 
-    pages = sto_render.render_pages(pa, ra, pb, rb)
+    pages = sto_render.render_pages(pa, ra, pc, rc)
     out_dir_path = Path(out_dir)
     out_dir_path.mkdir(parents=True, exist_ok=True)
     outs = {}
-    for key, tag in (("a", "条件单"), ("b", "网格交易")):
+    for key, tag in (("a", "低吸买"), ("c", "保护卖")):
         html = pages[key]
         _assert_offline(html)
         out_path = out_dir_path / f"{pa['date']}_{_safe_name(name)}_{code}_{tag}.html"
@@ -88,13 +98,13 @@ def run(query: str, out_dir: str, history_start: str = sto_fetch.HISTORY_START) 
     return {
         "ok": True, "name": name, "code": code, "symbol": symbol,
         "board": pa.get("board", ""), "date": pa["date"], "close": pa["close"],
-        "a": _mode_summary(pa, ra), "b": _mode_summary(pb, rb),
+        "a": _mode_summary(pa, ra), "c": _mode_summary(pc, rc),
         "out": outs,
     }
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="智能交易推荐单：输入股票代码或名称，输出两张 v5 展示页 HTML（条件单 / 网格交易各一张）")
+    parser = argparse.ArgumentParser(description="智能交易推荐单：输入股票代码或名称，输出两张 v5 展示页 HTML（低吸买 / 保护卖各一张）")
     parser.add_argument("query", help="股票代码（600519 / sh600519）或名称（贵州茅台）")
     parser.add_argument("--out-dir", default="output", help="输出目录，默认 ./output")
     parser.add_argument("--json", action="store_true", help="只输出 JSON 摘要")
@@ -112,27 +122,28 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"{r['name']} {r['code']} · {r['date']} 收盘 {r['close']:.2f}")
     a = r["a"]
-    print(f"  [条件单·5天重设] {a['verdict']}" + (f" · {a['why']}" if a.get('why') else ""))
+    print(f"  [低吸买卡] {a['verdict']}" + (f" · {a['why']}" if a.get('why') else ""))
     if a.get("ok"):
-        print(f"    触发 {a['trigger']:.2f} → 委托 {a['order']:.2f} · {a['shares']:,} 股 · {a['amount']:,.0f} 元 · "
-              f"有效期 {a['valid_D']} 日至 {a['valid_to']} · 下期重设 {a['next_reset']}")
+        print(f"    第 {a['period_no']} 期（发卡 {a['period_date']}）· 触发 {a['trigger']:.2f} → 委托 {a['order']:.2f} · "
+              f"{a['shares']:,} 股 · {a['amount']:,.0f} 元 · 有效期 {a['valid_D']} 日至 {a['valid_to']} · "
+              f"下期重设 {a['next_reset']}")
     ar = a["review"]
     print(f"    体检：成交 {ar['n_trades']} 笔 / 胜率 "
           f"{(ar['win_rate'] * 100 if ar['win_rate'] is not None else 0):.0f}% / 平均每笔 "
           f"{(ar['avg_ret'] * 100 if ar['avg_ret'] is not None else 0):+.2f}% / 4 年总收益 "
           f"{ar['total_ret'] * 100:+.2f}% / 最大回撤 {ar['max_dd'] * 100:.1f}%")
-    b = r["b"]
-    print(f"  [网格交易] {b['verdict']}" + (f" · {b['why']}" if b.get('why') else ""))
-    if b.get("ok"):
-        print(f"    基准 {b['base']:.2f} · 步长 {b['step']:.2f}（{b['step_pct']:.2f}%）· 区间 {b['lo']:.2f}–{b['hi']:.2f} · "
-              f"每笔 {b['shares']:,} 股 · 最大 {b['max_lots']} 笔 · 有效期 {b['valid_D']} 日至 {b['valid_to']}")
-    br = b["review"]
-    print(f"    体检：{br['n_periods']} 期 / 有成交 {br['n_traded']} / 期胜率 "
-          f"{(br['win_rate'] * 100 if br['win_rate'] is not None else 0):.0f}% / 期均 "
-          f"{(br['avg_ret'] * 100 if br['avg_ret'] is not None else 0):+.2f}% / 每期触发 {br['triggers']:.1f} 次 / "
-          f"4 年总收益 {br['total_ret'] * 100:+.2f}% / 最大回撤 {br['max_dd'] * 100:.1f}%")
-    print(f"  输出（条件单）：{r['out']['a']['path']}  (sha256 {r['out']['a']['sha256'][:16]}…)")
-    print(f"  输出（网格交易）：{r['out']['b']['path']}  (sha256 {r['out']['b']['sha256'][:16]}…)")
+    c = r["c"]
+    print(f"  [保护卖卡] {c['verdict']}" + (f" · {c['why']}" if c.get('why') else ""))
+    if c.get("ok"):
+        print(f"    基准价 {c['base']:.2f} · 止损价 {c['stop_price']:.2f}（−{c['stop_pct']:.2f}%）· "
+              f"ATR20 {c['atr']:.2f} · 有效期 {c['valid_D']} 日至 {c['valid_to']}")
+    cr = c["review"]
+    print(f"    体检：平仓 {cr['n_trades']} 笔 / 胜率 "
+          f"{(cr['win_rate'] * 100 if cr['win_rate'] is not None else 0):.0f}% / 平均每笔 "
+          f"{(cr['avg_ret'] * 100 if cr['avg_ret'] is not None else 0):+.2f}% / 4 年总收益 "
+          f"{cr['total_ret'] * 100:+.2f}% / 最大回撤 {cr['max_dd'] * 100:.1f}%")
+    print(f"  输出（低吸买）：{r['out']['a']['path']}  (sha256 {r['out']['a']['sha256'][:16]}…)")
+    print(f"  输出（保护卖）：{r['out']['c']['path']}  (sha256 {r['out']['c']['sha256'][:16]}…)")
     return 0
 
 

@@ -185,6 +185,11 @@ h1{font-size:48px;line-height:1;letter-spacing:-.035em;margin:7px 0 0;font-weigh
           var mo=0; for(i=0;i<od.length;i++){if(od[i]>=a&&od[i]<=b)mo++;}
           parts=['成交 <b>'+n+'</b> 笔（发单 <b>'+mo+'</b> 张）','胜率 <b>'+(n?(w/n*100).toFixed(0)+'%':'—')+'</b>',
                  '平均每笔 <b>'+(n?pct(sum/n):'—')+'</b>',rl+' <b>'+pct(ret)+'</b>','最大回撤 <b>'+dd(mdd)+'</b>'];
+        }else if(kind==='c'){
+          var tlc=d.trades||[]; n=0; sum=0; w=0;
+          for(i=0;i<tlc.length;i++){var tc=tlc[i]; if(tc.d>=a&&tc.d<=b){n++; sum+=tc.ret; if(tc.ret>0)w++;}}
+          parts=['平仓 <b>'+n+'</b> 笔','胜率 <b>'+(n?(w/n*100).toFixed(0)+'%':'—')+'</b>',
+                 '平均每笔 <b>'+(n?pct(sum/n):'—')+'</b>',rl+' <b>'+pct(ret)+'</b>','最大回撤 <b>'+dd(mdd)+'</b>'];
         }else{
           var ps=d.periods||[]; n=0; sum=0; w=0; var nt=0, st=0;
           for(i=0;i<ps.length;i++){var p=ps[i]; if(p.e>=a&&p.e<=b){n++; sum+=p.r; st+=p.t; if(p.t>0){nt++; if(p.r>0)w++;}}}
@@ -198,6 +203,7 @@ h1{font-size:48px;line-height:1;letter-spacing:-.035em;margin:7px 0 0;font-weigh
         if(!statsEl) return;
         if(kind==='a'&&!d.trades) return;
         if(kind==='b'&&!d.periods) return;
+        if(kind==='c'&&!d.trades) return;
         if(d.dates.length<2) return;
         statsEl.innerHTML=calcStats(lo,hi);
       }

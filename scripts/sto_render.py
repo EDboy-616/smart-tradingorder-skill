@@ -90,12 +90,15 @@ def _prow(k: str, v: str) -> str:
     return f'<div class="prow"><span>{k}</span><b>{v}</b></div>'
 
 
-def _fee_block(amount: float) -> tuple[str, str]:
+def _fee_block(amount: float, sell_only: bool = False) -> tuple[str, str]:
     tiers = (("万1", 0.0001), ("万2", 0.0002), ("万3", 0.0003), ("万5", 0.0005))
     rows = []
     costs = []
     for nm, rate in tiers:
-        c = max(amount * rate, MIN_COMM) * 2 + amount * STAMP
+        if sell_only:
+            c = max(amount * rate, MIN_COMM) + amount * STAMP
+        else:
+            c = max(amount * rate, MIN_COMM) * 2 + amount * STAMP
         costs.append((nm, c))
     cmax = max(c for _, c in costs) or 1.0
     for nm, c in costs:
@@ -108,26 +111,32 @@ def _fee_block(amount: float) -> tuple[str, str]:
             f'<span class="fbarbox"><i style="width:{w}%"></i></span>'
             f'<span class="fcost"><b>{c / amount * 100:.3f}%</b></span></div>'
         )
+    head2 = "卖出费用" if sell_only else "往返费用"
     html = (
-        '<div class="feehz"><div class="frow head"><span>全佣费率</span><span>往返费用</span>'
+        f'<div class="feehz"><div class="frow head"><span>全佣费率</span><span>{head2}</span>'
         '<span>柱长＝费用</span><span>占单笔</span></div>' + "".join(rows) + "</div>"
     )
-    note = (
-        f"单笔 {_money(amount)} 元 · 基准万1 · 5 元最低佣金 · 卖出印花 0.05% · 附万2/万3/万5 对照"
-    )
+    if sell_only:
+        note = (
+            f"以 {_money(amount)} 元持仓卖出为例 · 单边：佣金 + 印花 0.05% · 基准万1 · 5 元最低佣金"
+        )
+    else:
+        note = (
+            f"单笔 {_money(amount)} 元 · 基准万1 · 5 元最低佣金 · 卖出印花 0.05% · 附万2/万3/万5 对照"
+        )
     return html, note
 
 
 def _review_block(kind: str, pk: dict, rv: dict) -> str:
-    """05 本票体检：数字 + 走势图 + json。"""
+    """05 本票体检：数字 + 走势图 + json。kind = A（低吸买）/ B（网格）/ C（保护卖）。"""
     daily = rv.get("daily")
     if not daily or not daily["dates"]:
         return '<div class="bmeta"><span>样本期内无可用日线序列</span></div>'
     svg = build_zoom_svg(daily["dates"], daily["strat"], daily.get("bench"))
     js = json.dumps(daily, ensure_ascii=False, separators=(",", ":"))
+    wr = f'{rv["win_rate"] * 100:.0f}%' if rv.get("win_rate") is not None else "—"
+    ar = _pct(rv["avg_ret"]) if rv.get("avg_ret") is not None else "—"
     if kind == "A":
-        wr = f'{rv["win_rate"] * 100:.0f}%' if rv.get("win_rate") is not None else "—"
-        ar = _pct(rv["avg_ret"]) if rv.get("avg_ret") is not None else "—"
         stats = (
             f'<span>成交 <b>{rv["n_trades"]}</b> 笔（发单 {rv["n_orders"]} 张）</span>'
             f'<span>胜率 <b>{wr}</b></span>'
@@ -136,9 +145,18 @@ def _review_block(kind: str, pk: dict, rv: dict) -> str:
             f'<span>最大回撤 <b>{_dd(rv["max_dd"])}</b></span>'
         )
         meta = "15 万（复利）· 万1 佣金（5 元地板）· T+1 · 日线近似"
+        lg1, lg2 = "策略净值", "该票持有（含分红）"
+    elif kind == "C":
+        stats = (
+            f'<span>平仓 <b>{rv["n_trades"]}</b> 笔</span>'
+            f'<span>胜率 <b>{wr}</b></span>'
+            f'<span>平均每笔 <b>{ar}</b></span>'
+            f'<span>4 年总收益 <b>{_pct(rv["total_ret"])}</b></span>'
+            f'<span>最大回撤 <b>{_dd(rv["max_dd"])}</b></span>'
+        )
+        meta = "15 万（复利）· 每 5 交易日入场、持 40 日 · 万1 佣金（5 元地板）· T+1 · 日线近似"
+        lg1, lg2 = f'挂止损 {pk.get("stop_k", 1.5):g}×ATR', "不挂止损（同规则持有 40 日）"
     else:
-        wr = f'{rv["win_rate"] * 100:.0f}%' if rv.get("win_rate") is not None else "—"
-        ar = _pct(rv["avg_ret"]) if rv.get("avg_ret") is not None else "—"
         stats = (
             f'<span>期数 <b>{rv["n_periods"]}</b></span>'
             f'<span>有成交 <b>{rv["n_traded"]}</b> 期</span>'
@@ -149,6 +167,7 @@ def _review_block(kind: str, pk: dict, rv: dict) -> str:
             f'<span>最大回撤 <b>{_dd(rv["max_dd"])}</b></span>'
         )
         meta = "15 万（复利）· 每 20 交易日一期 · 万1 佣金（5 元地板）· T+1 · 日线近似"
+        lg1, lg2 = "策略净值", "该票持有（含分红）"
     return (
         f'<div class="rstats">{stats}</div>'
         f'<div class="zbar"><span class="zl">滚轮缩放 · 拖动平移</span>'
@@ -161,8 +180,8 @@ def _review_block(kind: str, pk: dict, rv: dict) -> str:
         '<button type="button" data-span="all" class="on">全部</button></span>'
         f'<span class="zr"></span></div>'
         f'<div class="chartbox">{svg}<div class="ctip"></div></div>'
-        '<div class="lg"><span><i style="background:var(--c1)"></i>策略净值</span>'
-        '<span><i style="background:var(--c2)"></i>该票持有（含分红）</span></div>'
+        f'<div class="lg"><span><i style="background:var(--c1)"></i>{lg1}</span>'
+        f'<span><i style="background:var(--c2)"></i>{lg2}</span></div>'
         f'<div class="bmeta"><span>样本 {daily["dates"][0]} → {daily["dates"][-1]} · '
         f'{len(daily["dates"])} 交易日 · {meta}</span></div>'
         f'<script class="cdata" type="application/json">{js}</script>'
@@ -178,7 +197,7 @@ def _panel_a(pk: dict, rv: dict) -> str:
         s1 = (f'<div><span>触发价</span><b>{pk["trigger"]:.2f}</b>'
               f'<small>委托价 {pk["order"]:.2f} · {_money(pk["shares"])} 股 · {_money(pk["amount"])} 元</small></div>')
         s2 = (f'<div><span>有效期</span><b>{pk["valid"]["D"]} 交易日<em>至 {pk["valid"]["to_date"]}</em></b>'
-              f'<small>每 {pk.get("gap", 5)} 交易日加挂 · 最多 {pk["slots"]} 张</small></div>')
+              f'<small>第 {pk["period_no"]} 期 · 发卡 {pk["period_date"]} · 最多 {pk["slots"]} 张</small></div>')
         s3 = (f'<div><span>单票预算</span><b>30%<em>可用资金</em></b>'
               f'<small>{pk["slots"]} 张 × {pk["per_order"] / 10000:g} 万（50 万 → 15 万）</small></div>')
         rows = (
@@ -187,20 +206,22 @@ def _panel_a(pk: dict, rv: dict) -> str:
             + _prow("委托价", f'{pk["order"]:.2f}')
             + _prow("单张股数", f'{_money(pk["shares"])} 股')
             + _prow("单张金额", f'{_money(pk["amount"])} 元')
+            + _prow("本期", f'第 {pk["period_no"]} 期 <em>发卡 {pk["period_date"]} · 每 {pk.get("gap", 5)} 交易日一期</em>')
             + _prow("有效期", f'{pk["valid"]["D"]} 交易日 <em>至 {pk["valid"]["to_date"]}</em>')
             + _prow("下期重设日", pk["next_reset"])
         )
         setup = (
             '<div class="steps">'
             '<div class="step"><span class="n">01</span>交易 → 智能交易 → 定价买入（委托价选「自定义」）</div>'
-            '<div class="step"><span class="n">02</span>每 5 交易日：按新收盘重算 → 再挂一张（旧单不撤）</div>'
-            '<div class="step"><span class="n">03</span>成交后第 5 交易日 → 定价卖出</div>'
+            '<div class="step"><span class="n">02</span>每 5 交易日一期：照当期四数卡再挂一张（旧单不撤）</div>'
+            '<div class="step"><span class="n">03</span>成交后第 5 交易日：手动卖同股数（客户经理提醒）</div>'
             "</div>"
         )
         mon = (
             f'<li><b>触发</b>跌到 {pk["trigger"]:.2f} 即委托</li>'
             '<li><b>成交</b>触发≠成交 · T+1 可卖</li>'
-            f'<li><b>到期</b>{pk["valid"]["to_date"]} 作废 · 每 {pk.get("gap", 5)} 日重挂</li>'
+            '<li><b>卖出</b>成交后第 5 交易日手动卖同股数</li>'
+            f'<li><b>到期</b>{pk["valid"]["to_date"]} 作废 · 每 {pk.get("gap", 5)} 交易日新一期</li>'
             '<li><b>变动</b>除权除息失效</li>'
         )
     else:
@@ -292,14 +313,77 @@ def _panel_b(pk: dict, rv: dict) -> str:
     )
 
 
+def _panel_c(pk: dict, rv: dict) -> str:
+    ok = pk.get("ok", False)
+    vcls = "" if ok else " nogo"
+    verdict = f'挂止损 {pk.get("stop_k", 1.5):g}×ATR' if ok else "不做"
+    why = "" if ok else f'<div class="vwhy">{pk.get("why", "")}</div>'
+    if ok:
+        s1 = (f'<div><span>基准价</span><b>{pk["base"]:.2f}</b>'
+              f'<small>前一交易日收盘 · App 里手动改</small></div>')
+        s2 = (f'<div><span>止损价</span><b>{pk["stop_price"]:.2f}</b>'
+              f'<small>幅度 {pk["stop_pct"]:.2f}% · ATR {pk["atr"]:.2f}</small></div>')
+        s3 = (f'<div><span>有效期</span><b>{pk["valid"]["D"]} 交易日<em>至 {pk["valid"]["to_date"]}</em></b>'
+              f'<small>到期按新价重设</small></div>')
+        rows = (
+            _prow("基准价", f'{pk["base"]:.2f}<em>前一交易日收盘</em>')
+            + _prow(f'止损幅度（{pk.get("stop_k", 1.5):g}×ATR20）',
+                    f'{pk["stop_pct"]:.2f}%<em>ATR {pk["atr"]:.2f}</em>')
+            + _prow("止损价", f'{pk["stop_price"]:.2f}')
+            + _prow("委托价", "即时买一价")
+            + _prow("委托数量", "全部持仓")
+            + _prow("止盈", "不设")
+            + _prow("有效期", f'{pk["valid"]["D"]} 交易日 <em>至 {pk["valid"]["to_date"]}</em>')
+        )
+        setup = (
+            '<div class="steps">'
+            '<div class="step"><span class="n">01</span>交易 → 智能交易 → 止盈止损</div>'
+            '<div class="step"><span class="n">02</span>基准价改「前一交易日收盘」；止损幅度照 01 填；止盈不填</div>'
+            '<div class="step"><span class="n">03</span>到期或成交后 → 按新价重设</div>'
+            "</div>"
+        )
+        mon = (
+            f'<li><b>触发</b>跌破 {pk["stop_price"]:.2f} 即委托</li>'
+            '<li><b>成交</b>触发≠成交 · 当日未成作废</li>'
+            f'<li><b>到期</b>{pk["valid"]["to_date"]} 失效 · 到期复核</li>'
+            '<li><b>变动</b>除权除息失效</li>'
+        )
+    else:
+        s1 = '<div><span>基准价</span><b>—</b><small>不建单</small></div>'
+        s2 = '<div><span>止损价</span><b>—</b><small>—</small></div>'
+        s3 = '<div><span>有效期</span><b>—</b><small>—</small></div>'
+        rows = _prow("当前状态", "不做（条件不满足）")
+        setup = '<div class="steps"><div class="step"><span class="n">—</span>不建单</div></div>'
+        mon = '<li><b>不做</b>无需监控 · 下一交易日重评</li>'
+
+    fee_html, fee_note = _fee_block(150000.0, sell_only=True) if ok else ("", "不做，无费用测算。")
+    sec05 = _review_block("C", pk, rv)
+    return (
+        f'<section class="mpanel" data-mode="c">'
+        f'<section class="verdict{vcls}"><div class="vlabel">操作建议</div><h2>{verdict}</h2>{why}</section>'
+        f'<div class="stripe">{s1}{s2}{s3}</div>'
+        f'<div class="duo">'
+        f'<section class="sec"><div class="shead"><span class="num">01</span><h3>关键参数</h3></div>' + rows + "</section>"
+        f'<div class="side">'
+        f'<section class="sec"><div class="shead"><span class="num">02</span><h3>设置</h3></div>' + setup + "</section>"
+        f'<section class="sec"><div class="shead"><span class="num">03</span><h3>监控</h3></div>'
+        f'<ul class="mon">{mon}</ul></section>'
+        f'</div></div>'
+        f'<section class="sec"><div class="shead"><span class="num">04</span><h3>费率影响</h3></div>' + fee_html +
+        f'<div class="feenote">{fee_note}</div></section>'
+        f'<section class="sec"><div class="shead"><span class="num">05</span><h3>本票体检</h3></div>' + sec05 + "</section>"
+        "</section>"
+    )
+
+
 MODES = (
-    ("a", "条件单 · 5 天重设", "条件单"),
-    ("b", "网格交易", "网格交易"),
+    ("a", "低吸买卡", "低吸买"),
+    ("c", "保护卖卡", "保护卖"),
 )
 
 
-def render_pages(pa: dict, ra: dict, pb: dict, rb: dict) -> dict[str, str]:
-    """两套策略各出一份独立 HTML（无模式切换）。返回 {"a": html, "b": html}。"""
+def render_pages(pa: dict, ra: dict, pc: dict, rc: dict) -> dict[str, str]:
+    """线 2 两张卡各出一份独立 HTML（无模式切换）。返回 {"a": html, "c": html}。"""
     template = TEMPLATE_PATH.read_text(encoding="utf-8")
     date = pa["date"]
     name = pa["name"]
@@ -312,13 +396,13 @@ def render_pages(pa: dict, ra: dict, pb: dict, rb: dict) -> dict[str, str]:
     else:
         chg_class, chg_text = "dn", _pct(chg / 100.0, 2)
 
-    panels = {"a": _panel_a(pa, ra), "b": _panel_b(pb, rb)}
+    panels = {"a": _panel_a(pa, ra), "c": _panel_c(pc, rc)}
     out: dict[str, str] = {}
     for key, full_name, short in MODES:
         tokens = {
             "{{TITLE}}": f"{name} {code} · 智能交易推荐单 · {full_name} · {date}",
             "{{NO}}": f"NO. {date.replace('-', '')}-{code}",
-            "{{TINY}}": f"策略日期 {date} · {name} / {code} · {pa.get('board', '')} · 规则 v1 · {short}",
+            "{{TINY}}": f"策略日期 {date} · {name} / {code} · {pa.get('board', '')} · 规则 v2 · {short}",
             "{{NAME}}": name,
             "{{PX}}": f"{pa['close']:.2f}",
             "{{CHG_CLASS}}": chg_class,
@@ -326,7 +410,7 @@ def render_pages(pa: dict, ra: dict, pb: dict, rb: dict) -> dict[str, str]:
             "{{ASOF}}": f"{date} 收盘",
             "{{PANEL}}": panels[key],
             "{{FOOT_DISC}}": (
-                f"数据日期 {date} · 来源 腾讯行情（不复权）· 规则 v1（{full_name}）· "
+                f"数据日期 {date} · 来源 腾讯行情（不复权）· 规则 v2（{full_name}）· "
                 "参数不是收益承诺，触发≠成交 · 不构成投资建议"
             ),
         }
