@@ -99,7 +99,7 @@ def _fee_block(amount: float) -> tuple[str, str]:
         costs.append((nm, c))
     cmax = max(c for _, c in costs) or 1.0
     for nm, c in costs:
-        base = nm == "万2"
+        base = nm == "万1"
         w = max(6, int(round(c / cmax * 100)))
         rows.append(
             f'<div class="frow{" base" if base else ""}">'
@@ -113,7 +113,7 @@ def _fee_block(amount: float) -> tuple[str, str]:
         '<span>柱长＝费用</span><span>占单笔</span></div>' + "".join(rows) + "</div>"
     )
     note = (
-        f"单笔 {_money(amount)} 元 · 往返＝双边佣金＋印花 0.05% · 5 元最低佣金"
+        f"单笔 {_money(amount)} 元 · 基准万1 · 5 元最低佣金 · 卖出印花 0.05% · 附万2/万3/万5 对照"
     )
     return html, note
 
@@ -135,7 +135,7 @@ def _review_block(kind: str, pk: dict, rv: dict) -> str:
             f'<span>4 年总收益 <b>{_pct(rv["total_ret"])}</b></span>'
             f'<span>最大回撤 <b>{_dd(rv["max_dd"])}</b></span>'
         )
-        meta = "15 万（复利）· 万2 佣金 · T+1 · 日线近似"
+        meta = "15 万（复利）· 万1 佣金（5 元地板）· T+1 · 日线近似"
     else:
         wr = f'{rv["win_rate"] * 100:.0f}%' if rv.get("win_rate") is not None else "—"
         ar = _pct(rv["avg_ret"]) if rv.get("avg_ret") is not None else "—"
@@ -148,7 +148,7 @@ def _review_block(kind: str, pk: dict, rv: dict) -> str:
             f'<span>4 年总收益 <b>{_pct(rv["total_ret"])}</b></span>'
             f'<span>最大回撤 <b>{_dd(rv["max_dd"])}</b></span>'
         )
-        meta = "15 万（复利）· 每 20 交易日一期 · 万2 佣金 · T+1 · 日线近似"
+        meta = "15 万（复利）· 每 20 交易日一期 · 万1 佣金（5 元地板）· T+1 · 日线近似"
     return (
         f'<div class="rstats">{stats}</div>'
         f'<div class="zbar"><span class="zl">滚轮缩放 · 拖动平移</span>'
