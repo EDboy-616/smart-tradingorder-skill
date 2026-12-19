@@ -27,9 +27,11 @@ VALID_MIN, VALID_MAX = 5, 20
 VALID_MIN_SAMPLES = 12
 
 # ---------- 资金与费用 ----------
-ACCOUNT_TOTAL = 500000.0
-BUDGET_TOTAL = 150000.0
-BUDGET_TIER = 50000.0
+POSITION_PCT = 0.30          # 单票预算 = 可用资金 × 30%
+TIER_PCT = 0.10              # 每档预算 = 可用资金 × 10%（三档）
+EXAMPLE_CAPITAL = 500000.0   # 页面示例：可用资金 50 万
+BUDGET_TOTAL = EXAMPLE_CAPITAL * POSITION_PCT
+BUDGET_TIER = EXAMPLE_CAPITAL * TIER_PCT
 LOT = 100
 STAR_LOT = 200                        # 科创板单笔最小 200 股
 STAMP_TAX = 0.0005                    # 卖出印花税 0.05%

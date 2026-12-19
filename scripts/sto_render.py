@@ -138,7 +138,7 @@ def render_html(pack: dict, review: dict, meta: dict) -> str:
             f'<span>合计 <b>{_money(pack["total_shares"])} 股</b></span>'
             f'<span>买入 <b>{_money(pack["total_amount"])} 元</b></span>'
             f'<span>均价 <b>{pack["avg_price"]:.3f}</b></span>'
-            f'<span>预算 <b>15 万</b>（50 万账户 30% · 三档各 5 万）</span>'
+            f'<span>预算 <b>30% 可用资金</b>（示例 50 万 → 15 万 · 三档各 10%）</span>'
         )
         fee_rows = []
         for row in pack["fees"]:
@@ -189,6 +189,34 @@ def render_html(pack: dict, review: dict, meta: dict) -> str:
     else:
         valid_days, valid_to, valid_note = "—", "—", "数据不足，无法计算有效期"
 
+    if has_levels and pack["total_shares"] > 0:
+        bs_ = " / ".join(f"{x:.2f}" for x in pack["b"])
+        os_ = " / ".join(f"{x:.2f}" for x in pack["order"])
+        qs_ = " / ".join(_money(x) for x in pack["shares"])
+        ss_ = " / ".join(f"{x:.2f}" for x in pack["s"])
+        set_steps = (
+            '<div class="steps">'
+            f'<div class="step"><span class="n">01</span><b>定价买入 ×3</b><p>交易 → 智能交易 → 定价买入。监控价 {bs_}；委托价选「自定义」，填 {os_}；数量 {qs_} 股；截止日期 {valid_to}。三档各建一张。</p></div>'
+            f'<div class="step"><span class="n">02</span><b>定价卖出 ×3</b><p>某档买入成交后 T+1 起：交易 → 智能交易 → 定价卖出。监控价＝委托价＝对应卖出（{ss_}），数量＝该档成交股数，截止日期同上。</p></div>'
+            f'<div class="step"><span class="n">03</span><b>到期复核</b><p>{valid_to} 到期：未成交档作废；已持仓按当日收盘（或次日开盘）了结，再定续挂 / 改档 / 撤单。</p></div>'
+            "</div>"
+        )
+        mon_items = "".join(
+            f"<li><b>{k}</b>{v}</li>"
+            for k, v in (
+                ("破线", f"收盘跌破 {invalid_line} → 次日开盘前在「我的智能交易 → 监控中」终止未成交买单，持仓次日开盘卖出。"),
+                ("成交", "触发后在「交易 → 当日委托」看是否成交；当日未成交的委托收盘后作废。"),
+                ("记录", "「交易 → 智能交易 → 我的智能交易」：监控中 / 触发记录 / 已结束。"),
+                ("变动", "期间除权除息，策略单自动失效；交易密码变更需在智能交易主页重新验证。"),
+            )
+        )
+    else:
+        set_steps = (
+            '<div class="steps"><div class="step"><span class="n">—</span><b>不建单</b>'
+            "<p>当前建议「不做」，不设策略单；参数口径见 01，下一交易日可再评估。</p></div></div>"
+        )
+        mon_items = "<li><b>不做</b>无需监控；等下一交易日重新评估。</li>"
+
     review_hint = "该票 2023 年以来信号回放 · 日线近似 · 万2 佣金 · 样本小"
     legend = '<span><i style="background:var(--c1)"></i>策略 · 本票信号（每期 15 万滚动）</span>'
     if review.get("bench"):
@@ -232,7 +260,7 @@ def render_html(pack: dict, review: dict, meta: dict) -> str:
 
     if fee_rows:
         fee_table = (
-            '<div class="feehz"><div class="frow head"><span>全佣费率</span><span>净收益（15 万预算）</span>'
+            '<div class="feehz"><div class="frow head"><span>全佣费率</span><span>净收益（示例 15 万）</span>'
             '<span>往返费用（柱长＝费用）</span><span>费用</span></div>\n        '
             + "\n        ".join(fee_rows)
             + "\n      </div>"
@@ -256,8 +284,10 @@ def render_html(pack: dict, review: dict, meta: dict) -> str:
         "{{VALID_DAYS}}": valid_days,
         "{{VALID_TO}}": valid_to,
         "{{VALID_NOTE}}": valid_note,
-        "{{BUDGET_WAN}}": "15",
-        "{{BUDGET_NOTE}}": "50 万账户的 30% · 三档各 5 万",
+        "{{BUDGET_PCT}}": "30",
+        "{{BUDGET_NOTE}}": "三档各 10% · 示例 50 万 = 15 万（每档 5 万）",
+        "{{SET_STEPS}}": set_steps,
+        "{{MON_ITEMS}}": mon_items,
         "{{PARAM_ROWS}}": "\n      ".join(param_rows),
         "{{TOTAL_LINE}}": total_line,
         "{{FEE_TABLE}}": fee_table,

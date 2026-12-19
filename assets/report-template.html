@@ -90,6 +90,9 @@ h1{font-size:48px;line-height:1;letter-spacing:-.035em;margin:7px 0 0;font-weigh
 .chartbox svg{display:block;width:100%;height:auto}
 .bmeta{display:flex;flex-wrap:wrap;gap:4px 24px;font-size:10.5px;color:var(--muted);padding-top:2px}
 .bmeta b{font-family:var(--num);font-size:14px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.mon{list-style:none;margin:8px 0 0;padding:0;font-size:11.5px;line-height:1.75;color:var(--muted)}
+.mon li{padding:2px 0}
+.mon b{color:var(--ink);font-weight:700;margin-right:8px}
 .foot{margin-top:18px;border-top:1px solid var(--hair);padding-top:8px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-end;font-size:10px;color:var(--muted)}
 .disc{line-height:1.7;max-width:720px}
 @media(max-width:860px){
@@ -166,33 +169,34 @@ h1{font-size:48px;line-height:1;letter-spacing:-.035em;margin:7px 0 0;font-weigh
     <div class="stripe">
       <div><span>失效线</span><b>{{INVALID_LINE}}</b><small>收盘跌破即终止本期 · 次日开盘了结</small></div>
       <div><span>有效期</span><b>{{VALID_DAYS}}<em>至 {{VALID_TO}}</em></b><small>{{VALID_NOTE}}</small></div>
-      <div><span>预算</span><b>{{BUDGET_WAN}} 万</b><small>{{BUDGET_NOTE}}</small></div>
+      <div><span>单票预算</span><b>{{BUDGET_PCT}}%<em>可用资金</em></b><small>{{BUDGET_NOTE}}</small></div>
     </div>
 
     <section class="sec">
-      <div class="shead"><span class="num">01</span><h3>关键参数</h3><span class="hint">客户照此填单</span></div>
+      <div class="shead"><span class="num">01</span><h3>关键参数</h3><span class="hint">客户照此填单 · 股数/金额按可用 50 万示例</span></div>
       <div class="ph"><span>档位</span><span>买入触发 → 委托</span><span>股数</span><span>金额</span><span>对应卖出</span></div>
       {{PARAM_ROWS}}
       <div class="total">{{TOTAL_LINE}}</div>
     </section>
 
     <section class="sec">
-      <div class="shead"><span class="num">02</span><h3>执行</h3><span class="hint">三条照做</span></div>
-      <div class="steps">
-        <div class="step"><span class="n">01</span><b>挂买</b><p>收盘后挂 3 张定价买入，委托价＝触发价＋0.02。</p></div>
-        <div class="step"><span class="n">02</span><b>补卖</b><p>成交后 T+1 起补挂同数量卖单。</p></div>
-        <div class="step"><span class="n">03</span><b>复核</b><p>触及失效线即终止；到期复核：续挂 / 改档 / 撤单。</p></div>
-      </div>
+      <div class="shead"><span class="num">02</span><h3>设置</h3><span class="hint">一创智富通 App · 交易 → 智能交易</span></div>
+      {{SET_STEPS}}
     </section>
 
     <section class="sec">
-      <div class="shead"><span class="num">03</span><h3>费率影响</h3><span class="hint">全佣（含过户费）· 15 万预算净收益 · 柱长＝费用</span></div>
+      <div class="shead"><span class="num">03</span><h3>监控</h3><span class="hint">照此盯就行</span></div>
+      <ul class="mon">{{MON_ITEMS}}</ul>
+    </section>
+
+    <section class="sec">
+      <div class="shead"><span class="num">04</span><h3>费率影响</h3><span class="hint">全佣（含过户费）· 示例 15 万净收益 · 柱长＝费用</span></div>
       {{FEE_TABLE}}
       <div class="feenote">{{FEE_NOTE}}</div>
     </section>
 
     <section class="sec">
-      <div class="shead"><span class="num">04</span><h3>本票体检</h3><span class="hint">{{REVIEW_HINT}}</span></div>
+      <div class="shead"><span class="num">05</span><h3>本票体检</h3><span class="hint">{{REVIEW_HINT}}</span></div>
       <div class="lg">{{LEGEND}}</div>
       <div class="chartbox">{{CHART_SVG}}</div>
       <div class="bmeta">{{BMETA}}</div>
