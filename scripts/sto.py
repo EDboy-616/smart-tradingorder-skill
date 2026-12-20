@@ -53,9 +53,9 @@ def _mode_summary(pk: dict, rv: dict) -> dict:
         })
     elif pk["mode"] == "C":
         out.update({
-            "verdict": f'挂止损 {pk.get("stop_k", 1.5):g}×ATR' if pk.get("ok") else "不做",
+            "verdict": f'挂止损 {pk.get("stop_pct", 9):g}%' if pk.get("ok") else "不做",
             "base": pk.get("base"), "stop_price": pk.get("stop_price"),
-            "stop_pct": pk.get("stop_pct"), "atr": pk.get("atr"),
+            "stop_pct": pk.get("stop_pct"),
             "valid_D": (pk.get("valid") or {}).get("D"),
             "valid_to": (pk.get("valid") or {}).get("to_date"),
             "review": {k: rv.get(k) for k in ("n_trades", "win_rate", "avg_ret", "total_ret", "max_dd")},
@@ -136,7 +136,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  [保护卖卡] {c['verdict']}" + (f" · {c['why']}" if c.get('why') else ""))
     if c.get("ok"):
         print(f"    基准价 {c['base']:.2f} · 止损价 {c['stop_price']:.2f}（−{c['stop_pct']:.2f}%）· "
-              f"ATR20 {c['atr']:.2f} · 有效期 {c['valid_D']} 日至 {c['valid_to']}")
+              f"有效期 {c['valid_D']} 日至 {c['valid_to']}")
     cr = c["review"]
     print(f"    体检：平仓 {cr['n_trades']} 笔 / 胜率 "
           f"{(cr['win_rate'] * 100 if cr['win_rate'] is not None else 0):.0f}% / 平均每笔 "

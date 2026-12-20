@@ -164,7 +164,7 @@ def _review_block(kind: str, pk: dict, rv: dict) -> str:
             f'<span>最大回撤 <b>{_dd(rv["max_dd"])}</b></span>'
         )
         meta = "15 万（复利）· 每 5 交易日入场、持 40 日 · 万1 佣金（5 元地板）· T+1 · 日线近似"
-        lg1, lg2 = f'挂止损 {pk.get("stop_k", 1.5):g}×ATR', "不挂止损（同规则持有 40 日）"
+        lg1, lg2 = f'挂止损 {pk.get("stop_pct", 9):g}%', "不挂止损（同规则持有 40 日）"
     else:
         stats = (
             f'<span>期数 <b>{rv["n_periods"]}</b></span>'
@@ -325,19 +325,19 @@ def _panel_b(pk: dict, rv: dict) -> str:
 def _panel_c(pk: dict, rv: dict) -> str:
     ok = pk.get("ok", False)
     vcls = "" if ok else " nogo"
-    verdict = f'挂止损 {pk.get("stop_k", 1.5):g}×ATR' if ok else "不做"
+    verdict = f'挂止损 {pk.get("stop_pct", 9):g}%' if ok else "不做"
     why = "" if ok else f'<div class="vwhy">{pk.get("why", "")}</div>'
     if ok:
         s1 = (f'<div><span>基准价</span><b>{pk["base"]:.2f}</b>'
               f'<small>前一交易日收盘 · App 里手动改</small></div>')
         s2 = (f'<div><span>止损价</span><b>{pk["stop_price"]:.2f}</b>'
-              f'<small>幅度 {pk["stop_pct"]:.2f}% · ATR {pk["atr"]:.2f}</small></div>')
+              f'<small>幅度 {pk["stop_pct"]:.2f}% · 基准价 × {1 - pk["stop_pct"] / 100:.2f}</small></div>')
         s3 = (f'<div><span>有效期</span><b>{pk["valid"]["D"]} 交易日<em>至 {pk["valid"]["to_date"]}</em></b>'
               f'<small>到期按新价重设</small></div>')
         rows = (
             _prow("基准价", f'{pk["base"]:.2f}<em>前一交易日收盘</em>')
-            + _prow(f'止损幅度（{pk.get("stop_k", 1.5):g}×ATR20）',
-                    f'{pk["stop_pct"]:.2f}%<em>ATR {pk["atr"]:.2f}</em>')
+            + _prow(f'止损幅度（固定 {pk.get("stop_pct", 9):g}%）',
+                    f'{pk["stop_pct"]:.2f}%<em>基准价 × {1 - pk["stop_pct"] / 100:.2f}</em>')
             + _prow("止损价", f'{pk["stop_price"]:.2f}')
             + _prow("委托价", "即时买一价")
             + _prow("委托数量", "全部持仓")

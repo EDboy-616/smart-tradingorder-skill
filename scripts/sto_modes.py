@@ -1,7 +1,7 @@
 """线 2 一次性条件单（v3）：
   A「低吸买卡」—— 定价买入，触发价 = 收盘 − 5×ATR20，每 5 交易日发一张、20 日有效、最多 4 张，
                   成交后第 5 个交易日手动卖同股数（客户经理提醒）
-  C「保护卖卡」—— 止盈止损，基准价 = 前收盘，止损幅度 = 1.5×ATR20 ÷ 基准价，不设止盈，
+  C「保护卖卡」—— 止盈止损，基准价 = 前收盘，止损幅度 = 固定 9%（基准价 × 91%），不设止盈，
                   委托价 即时买一价，数量 全部持仓，40 交易日有效期
   B「网格交易」（线 1，未上线，保留函数）—— 初始基准价 = 收盘，步长 0.5×ATR，区间 ±3 步，每笔 5 万，最大 3 格，20 日一期
 
@@ -29,8 +29,8 @@ PERIOD_ANCHOR = "2026-12-21"   # 第 1 期发卡日
 PERIOD_GAP = 5                 # 每 5 交易日一期
 
 # ---------- C：保护卖卡 ----------
-C_STOP_K = 1.5       # 止损 = 基准价 − 1.5 × ATR20
-C_HOLD = 40          # 有效期 40 交易日（体检：每 5 交易日入场、持 40 日）
+C_STOP_PCT = 9.0      # 止损幅度 = 固定 9%（止损价 = 基准价 × (1 − 9%)）
+C_HOLD = 40           # 有效期 40 交易日（体检：每 5 交易日入场、持 40 日）
 C_VALID = 40
 
 # ---------- B：网格交易（线 1，未上线） ----------
@@ -274,18 +274,13 @@ def build_pack_c(bars: list[dict], name: str = "", code: str = "") -> dict:
         pk["why"] = pk["gates"][0]["text"]
         return pk
 
-    a = R.atr_at(bars, i)
-    gate("波动", a > 0, f"ATR20 {a:.2f}" if a > 0 else "ATR20 不可用")
-    stop_price = R.round2(close - C_STOP_K * a) if a > 0 else 0.0
-    pct = R.round2((close - stop_price) / close * 100.0) if close > 0 and stop_price > 0 else 0.0
-    if 0 < pct < 0.5:
-        pct = 0.5
-        stop_price = R.round2(close * (1 - pct / 100.0))
+    pct = C_STOP_PCT
+    stop_price = R.round2(close * (1 - pct / 100.0)) if close > 0.01 else 0.0
     gate("止损价", stop_price > 0.01,
-         f"基准价 {close:.2f} − {C_STOP_K:g}×ATR20（{a:.2f}）＝ {stop_price:.2f}")
+         f"基准价 {close:.2f} × (1 − {pct:g}%) ＝ {stop_price:.2f}")
     vd, _ = R.add_trading_days(pk["date"], C_VALID)
     pk.update({
-        "base": close, "atr": a, "stop_k": C_STOP_K, "stop_pct": pct,
+        "base": close, "stop_pct": pct,
         "stop_price": stop_price, "hold": C_HOLD,
         "valid": {"D": C_VALID, "to_date": vd},
     })
@@ -297,7 +292,7 @@ def build_pack_c(bars: list[dict], name: str = "", code: str = "") -> dict:
 
 def review_c(bars: list[dict], fee: float = R.BASE_FEE, code: str = "", budget: float | None = None) -> dict:
     """保护卖体检：每 5 交易日入场（收盘）、最多 8 个名额（40 日 ÷ 5 日）、每名额 15 万 ÷ 8；
-    止损 = 入场收盘 − 1.5×ATR20（次日起 low ≤ 止损价 → 按 min(止损价, 开盘) 卖，跳空按开盘）；
+    止损 = 入场收盘 × (1 − 9%)（次日起 low ≤ 止损价 → 按 min(止损价, 开盘) 卖，跳空按开盘）；
     未触发则第 40 交易日收盘卖；除权除息清仓；对照 = 同样入场、不挂止损、持有 40 日。"""
     budget = R.BUDGET_TOTAL if budget is None else budget
     n = len(bars)
@@ -343,14 +338,13 @@ def review_c(bars: list[dict], fee: float = R.BASE_FEE, code: str = "", budget: 
                         trades.append({"d": b["date"], "ret": (proceeds - cost) / cost if cost else 0.0})
                         lots.remove(L)
                 if (j - start) % A_GAP == 0:
-                    a = R.atr_at(bars, j)
                     px = b["close"]
                     sh = _shares(per, px, code)
                     cost = sh * px + _comm(sh * px, fee)
                     if sh > 0 and cost <= cash + 1e-6:
                         cash -= cost
                         lots.append({"buy": px, "sh": sh, "bj": j,
-                                     "stop": R.round2(px - C_STOP_K * a) if a > 0 else 0.0})
+                                     "stop": R.round2(px * (1 - C_STOP_PCT / 100.0))})
             eqs.append(cash + sum(L["sh"] * b["close"] for L in lots))
         if lots:
             px = bars[-1]["close"]
