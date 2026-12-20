@@ -83,7 +83,8 @@ def _daily_from(bars, start, budget, dates, strat):
     for b in bars[start:]:
         cur = by.get(b["date"], cur)
         out.append(round(cur / budget * 100.0, 2))
-    return {"dates": [b["date"] for b in bars[start:]], "strat": out, "bench": _bench_daily(bars, start)}
+    return {"dates": [b["date"] for b in bars[start:]], "strat": out,
+            "px": [round(b["close"], 2) for b in bars[start:]], "bench": _bench_daily(bars, start)}
 
 
 # =============== 公共：活跃度 / 期号 ===============
@@ -237,6 +238,7 @@ def review_a(bars: list[dict], fee: float = R.BASE_FEE, code: str = "", budget: 
         lots = []
 
     daily = _daily_from(bars, start, budget, dates, strat)
+    daily["per_amt"] = A_PER
     daily["trades"] = [{"d": t["d"], "ret": round(t["ret"], 4)} for t in trades]
     daily["orders"] = ods
     total_ret = strat[-1] / budget - 1.0 if strat else 0.0
@@ -364,6 +366,7 @@ def review_c(bars: list[dict], fee: float = R.BASE_FEE, code: str = "", budget: 
     total_ret = strat_eq[-1] / budget - 1.0 if strat_eq else 0.0
     wins = sum(1 for t in trades if t["ret"] > 0)
     daily = {"dates": dates, "strat": strat, "bench": bench,
+             "px": [round(b["close"], 2) for b in bars[start:]], "per_amt": per,
              "trades": [{"d": t["d"], "ret": round(t["ret"], 4)} for t in trades]}
     return {
         "n_trades": len(trades),

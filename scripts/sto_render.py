@@ -9,10 +9,20 @@ from pathlib import Path
 TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "assets" / "report-template.html"
 STAMP = 0.0005
 MIN_COMM = 5.0
+A_PER_FALLBACK = 37500.0
 
 
 def _money(x: float) -> str:
     return f"{int(round(x)):,}"
+
+
+def _yuan(x: float) -> str:
+    v = int(round(x))
+    return ("−" if v < 0 else "+") + f"{abs(v):,}"
+
+
+def _wan15(total_ret: float) -> str:
+    return f"{150000.0 * (1.0 + total_ret) / 10000.0:.2f} 万"
 
 
 def _pct(x: float, d: int = 2) -> str:
@@ -37,9 +47,22 @@ def _nice_step(span: float) -> float:
     return 1000.0
 
 
-def build_zoom_svg(dates: list[str], strat: list[float], bench: list[float] | None) -> str:
+def _nice_step_fine(span: float) -> float:
+    for s in (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000):
+        if span / s <= 5:
+            return float(s)
+    return 2000.0
+
+
+def _fmt_px(v: float, step: float) -> str:
+    d = 2 if step < 0.1 else (1 if step < 1 else 0)
+    return f"{v:.{d}f}"
+
+
+def build_zoom_svg(dates: list[str], strat: list[float], bench: list[float] | None,
+                   px: list[float] | None = None) -> str:
     width, height = 700, 252
-    xl, xr, yt, yb = 46.0, 692.0, 18.0, 200.0
+    xl, xr, yt, yb = 46.0, 648.0, 18.0, 200.0
     n = len(dates)
     if not n:
         return ""
@@ -50,6 +73,15 @@ def build_zoom_svg(dates: list[str], strat: list[float], bench: list[float] | No
     step = _nice_step(hi - lo)
     y0 = math.floor(lo / step) * step
     y1 = math.ceil(hi / step) * step
+    pxlo, pxhi, pstep = 0.0, 0.0, 1.0
+    if px:
+        pxlo, pxhi = min(px), max(px)
+        ppad = (pxhi - pxlo) * 0.06 or 1.0
+        pxlo, pxhi = pxlo - ppad, pxhi + ppad
+        pstep = _nice_step_fine(pxhi - pxlo)
+        p0 = math.floor(pxlo / pstep) * pstep
+        p1 = math.ceil(pxhi / pstep) * pstep
+        pxlo, pxhi = p0, p1
 
     def x_at(i: int) -> float:
         return xl if n <= 1 else xl + (xr - xl) * i / (n - 1)
@@ -57,10 +89,13 @@ def build_zoom_svg(dates: list[str], strat: list[float], bench: list[float] | No
     def y_at(v: float) -> float:
         return (yt + yb) / 2 if y1 <= y0 else yt + (y1 - v) / (y1 - y0) * (yb - yt)
 
+    def yp_at(v: float) -> float:
+        return (yt + yb) / 2 if pxhi <= pxlo else yt + (pxhi - v) / (pxhi - pxlo) * (yb - yt)
+
     parts = [
         f'<svg viewBox="0 0 {width} {height}" width="100%" role="img" aria-label="本票体检净值曲线">',
-        "<title>本票体检：策略净值与该票持有对比</title>",
-        "<desc>该票 2023 年以来按本模式滚动回放，与买入持有（含分红）对比，起点归一为 100。</desc>",
+        "<title>本票体检：策略净值、对照曲线与股价（右轴）</title>",
+        "<desc>该票 2023 年以来按本模式滚动回放，与对照（不挂止损 / 持有）对比，起点归一为 100；蓝线为股价（右轴）。</desc>",
     ]
     v = y0
     while v <= y1 + 1e-9:
@@ -70,10 +105,19 @@ def build_zoom_svg(dates: list[str], strat: list[float], bench: list[float] | No
             f'<text x="{xl - 6:.0f}" y="{yy + 3.5:.1f}" text-anchor="end" font-size="11" fill="var(--muted)">{_num(round(v, 2))}</text>'
         )
         v += step
+    if px:
+        pv = pxlo
+        while pv <= pxhi + 1e-9:
+            parts.append(
+                f'<text x="{xr + 6:.0f}" y="{yp_at(pv) + 3.5:.1f}" text-anchor="start" font-size="10.5" fill="var(--c3)">{_fmt_px(pv, pstep)}</text>'
+            )
+            pv += pstep
+        pts = " ".join(f"{x_at(i):.1f},{yp_at(v):.1f}" for i, v in enumerate(px))
+        parts.append(f'<polyline points="{pts}" fill="none" stroke="var(--c3)" stroke-width="1.3"/>')
     if bench:
         pts = " ".join(f"{x_at(i):.1f},{y_at(v):.1f}" for i, v in enumerate(bench) if v is not None)
         if pts:
-            parts.append(f'<polyline points="{pts}" fill="none" stroke="var(--c2)" stroke-width="1.5"/>')
+            parts.append(f'<polyline points="{pts}" fill="none" stroke="var(--c2)" stroke-width="1.5" stroke-dasharray="5 4"/>')
     pts = " ".join(f"{x_at(i):.1f},{y_at(v):.1f}" for i, v in enumerate(strat))
     parts.append(f'<polyline points="{pts}" fill="none" stroke="var(--c1)" stroke-width="2"/>')
     for i in range(5):
@@ -137,34 +181,43 @@ def _fee_block(amount: float, sell_only: bool = False, n: int | None = None) -> 
 
 
 def _review_block(kind: str, pk: dict, rv: dict) -> str:
-    """05 本票体检：数字 + 走势图 + json。kind = A（低吸买）/ B（网格）/ C（保护卖）。"""
+    """05 本票体检：数字（带单位与金额）+ 走势图（策略 / 对照 / 股价右轴）+ json。kind = A / B / C。"""
     daily = rv.get("daily")
     if not daily or not daily["dates"]:
         return '<div class="bmeta"><span>样本期内无可用日线序列</span></div>'
-    svg = build_zoom_svg(daily["dates"], daily["strat"], daily.get("bench"))
+    svg = build_zoom_svg(daily["dates"], daily["strat"], daily.get("bench"), daily.get("px"))
     js = json.dumps(daily, ensure_ascii=False, separators=(",", ":"))
     wr = f'{rv["win_rate"] * 100:.0f}%' if rv.get("win_rate") is not None else "—"
     ar = _pct(rv["avg_ret"]) if rv.get("avg_ret") is not None else "—"
+    per = daily.get("per_amt") or A_PER_FALLBACK
+    avg_note = f'<i>≈ {_yuan(rv["avg_ret"] * per)} 元</i>' if rv.get("avg_ret") is not None else ""
+    tot_note = f'<i>15 万 → {_wan15(rv["total_ret"])}</i>'
+    bret = None
+    if daily.get("bench") and daily["bench"][0]:
+        bret = daily["bench"][-1] / daily["bench"][0] - 1.0
     if kind == "A":
         stats = (
-            f'<span>成交 <b>{rv["n_trades"]}</b> 笔（发单 {rv["n_orders"]} 张）</span>'
+            f'<span>成交 <b>{rv["n_trades"]}</b> 笔<i>发单 {rv["n_orders"]} 张</i></span>'
             f'<span>胜率 <b>{wr}</b></span>'
-            f'<span>平均每笔 <b>{ar}</b></span>'
-            f'<span>4 年总收益 <b>{_pct(rv["total_ret"])}</b></span>'
-            f'<span>最大回撤 <b>{_dd(rv["max_dd"])}</b></span>'
+            f'<span>平均每笔 <b>{ar}</b>{avg_note}</span>'
+            f'<span>4 年总收益 <b>{_pct(rv["total_ret"])}</b>{tot_note}</span>'
+            + (f'<span>持有对照 <b>{_pct(bret)}</b></span>' if bret is not None else "")
+            + f'<span>最大回撤 <b>{_dd(rv["max_dd"])}</b></span>'
         )
-        meta = "15 万（复利）· 万1 佣金（5 元地板）· T+1 · 日线近似"
-        lg1, lg2 = "策略净值", "该票持有（含分红）"
+        meta = "资金 15 万（复利）· 每张 3.75 万 · 万1 佣金（5 元地板）· T+1 · 日线近似"
+        lg1, lg2 = "策略净值（左轴）", "该票持有（含分红，左轴）"
     elif kind == "C":
         stats = (
             f'<span>平仓 <b>{rv["n_trades"]}</b> 笔</span>'
             f'<span>胜率 <b>{wr}</b></span>'
-            f'<span>平均每笔 <b>{ar}</b></span>'
-            f'<span>4 年总收益 <b>{_pct(rv["total_ret"])}</b></span>'
-            f'<span>最大回撤 <b>{_dd(rv["max_dd"])}</b></span>'
+            f'<span>平均每笔 <b>{ar}</b>{avg_note}</span>'
+            f'<span>4 年总收益 <b>{_pct(rv["total_ret"])}</b>{tot_note}</span>'
+            + (f'<span>不挂止损对照 <b>{_pct(bret)}</b></span>' if bret is not None else "")
+            + f'<span>最大回撤 <b>{_dd(rv["max_dd"])}</b></span>'
         )
-        meta = "15 万（复利）· 每 5 交易日入场、持 40 日 · 万1 佣金（5 元地板）· T+1 · 日线近似"
-        lg1, lg2 = f'挂止损 {pk.get("stop_pct", 9):g}%', "不挂止损（同规则持有 40 日）"
+        meta = (f"资金 15 万（复利）· 每 5 交易日入场（每笔 {_money(per)} 元）、持 40 日 · "
+                "万1 佣金（5 元地板）· T+1 · 日线近似")
+        lg1, lg2 = f'挂止损 {pk.get("stop_pct", 9):g}%（左轴）', "不挂止损（同规则持有 40 日，左轴）"
     else:
         stats = (
             f'<span>期数 <b>{rv["n_periods"]}</b></span>'
@@ -172,11 +225,11 @@ def _review_block(kind: str, pk: dict, rv: dict) -> str:
             f'<span>期胜率 <b>{wr}</b></span>'
             f'<span>期均 <b>{ar}</b></span>'
             f'<span>每期触发 <b>{rv["triggers"]:.1f}</b> 次</span>'
-            f'<span>4 年总收益 <b>{_pct(rv["total_ret"])}</b></span>'
+            f'<span>4 年总收益 <b>{_pct(rv["total_ret"])}</b>{tot_note}</span>'
             f'<span>最大回撤 <b>{_dd(rv["max_dd"])}</b></span>'
         )
-        meta = "15 万（复利）· 每 20 交易日一期 · 万1 佣金（5 元地板）· T+1 · 日线近似"
-        lg1, lg2 = "策略净值", "该票持有（含分红）"
+        meta = "资金 15 万（复利）· 每 20 交易日一期 · 万1 佣金（5 元地板）· T+1 · 日线近似"
+        lg1, lg2 = "策略净值（左轴）", "该票持有（含分红，左轴）"
     return (
         f'<div class="rstats">{stats}</div>'
         f'<div class="zbar"><span class="zl">滚轮缩放 · 拖动平移</span>'
@@ -189,8 +242,9 @@ def _review_block(kind: str, pk: dict, rv: dict) -> str:
         '<button type="button" data-span="all" class="on">全部</button></span>'
         f'<span class="zr"></span></div>'
         f'<div class="chartbox">{svg}<div class="ctip"></div></div>'
-        f'<div class="lg"><span><i style="background:var(--c1)"></i>{lg1}</span>'
-        f'<span><i style="background:var(--c2)"></i>{lg2}</span></div>'
+        f'<div class="lg"><span><i class="s1"></i>{lg1}</span>'
+        f'<span><i class="s2"></i>{lg2}</span>'
+        f'<span><i class="s3"></i>股价（元，右轴）</span></div>'
         f'<div class="bmeta"><span>样本 {daily["dates"][0]} → {daily["dates"][-1]} · '
         f'{len(daily["dates"])} 交易日 · {meta}</span></div>'
         f'<script class="cdata" type="application/json">{js}</script>'
@@ -246,9 +300,12 @@ def _panel_a(pk: dict, rv: dict) -> str:
     return (
         f'<section class="mpanel" data-mode="a">'
         f'<section class="verdict{vcls}"><div class="vlabel">操作建议</div><h2>{verdict}</h2>{why}</section>'
+        '<div class="scene"><b>适用</b>空仓 / 想等回调接一批的客户</div>'
+        '<div class="scene alt">已有持仓 → 请看同一只票的「保护卖卡」</div>'
         f'<div class="stripe">{s1}{s2}{s3}</div>'
         f'<div class="duo">'
-        f'<section class="sec"><div class="shead"><span class="num">01</span><h3>关键参数</h3></div>' + rows + "</section>"
+        f'<section class="sec"><div class="shead"><span class="num">01</span><h3>关键参数</h3>'
+        '<span class="hint">四数卡：监控价 / 委托价 / 数量 / 截止日</span></div>' + rows + "</section>"
         f'<div class="side">'
         f'<section class="sec"><div class="shead"><span class="num">02</span><h3>设置</h3></div>' + setup + "</section>"
         f'<section class="sec"><div class="shead"><span class="num">03</span><h3>监控</h3></div>'
@@ -370,9 +427,12 @@ def _panel_c(pk: dict, rv: dict) -> str:
     return (
         f'<section class="mpanel" data-mode="c">'
         f'<section class="verdict{vcls}"><div class="vlabel">操作建议</div><h2>{verdict}</h2>{why}</section>'
+        '<div class="scene"><b>适用</b>已持有该股的客户 / 想设一条止损底线</div>'
+        '<div class="scene alt">空仓 → 请看同一只票的「低吸买卡」</div>'
         f'<div class="stripe">{s1}{s2}{s3}</div>'
         f'<div class="duo">'
-        f'<section class="sec"><div class="shead"><span class="num">01</span><h3>关键参数</h3></div>' + rows + "</section>"
+        f'<section class="sec"><div class="shead"><span class="num">01</span><h3>关键参数</h3>'
+        '<span class="hint">三数卡：基准价 / 止损幅度 / 全部持仓</span></div>' + rows + "</section>"
         f'<div class="side">'
         f'<section class="sec"><div class="shead"><span class="num">02</span><h3>设置</h3></div>' + setup + "</section>"
         f'<section class="sec"><div class="shead"><span class="num">03</span><h3>监控</h3></div>'
