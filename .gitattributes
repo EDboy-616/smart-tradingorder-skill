@@ -1,0 +1,5 @@
+# Scripts and references must keep LF so fingerprints stay stable.
+/scripts/** text eol=lf
+/references/** text eol=lf
+/assets/** text eol=lf
+*.json text eol=lf

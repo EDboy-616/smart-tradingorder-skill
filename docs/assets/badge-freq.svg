@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="150" height="22" role="img" aria-label="频次: 每5交易日">
+<rect rx="4" width="150" height="22" fill="#e8e2d4"/>
+<rect rx="4" x="58" width="92" height="22" fill="#b23a2a"/>
+<rect x="57" width="2" height="22" fill="#fff" opacity=".8"/>
+<text x="8" y="15" font-family="Verdana,Geneva,sans-serif" font-size="10" fill="#1c1b18">频次</text>
+<text x="64" y="15" font-family="Verdana,Geneva,sans-serif" font-size="10" font-weight="700" fill="#fff">每5交易日</text>
+</svg>

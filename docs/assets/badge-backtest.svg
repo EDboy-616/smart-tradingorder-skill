@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="150" height="22" role="img" aria-label="回测: 762只·4年">
+<rect rx="4" width="150" height="22" fill="#e8e2d4"/>
+<rect rx="4" x="58" width="92" height="22" fill="#2f6f9f"/>
+<rect x="57" width="2" height="22" fill="#fff" opacity=".8"/>
+<text x="8" y="15" font-family="Verdana,Geneva,sans-serif" font-size="10" fill="#1c1b18">回测</text>
+<text x="64" y="15" font-family="Verdana,Geneva,sans-serif" font-size="10" font-weight="700" fill="#fff">762只·4年</text>
+</svg>

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 400" width="1440" height="400" role="img" aria-labelledby="t d">
+  <title id="t">Smart Trading Order · 智能交易推荐单</title>
+  <desc id="d">一张低吸买卡：暖纸底上的条件单参数与净值曲线示意。</desc>
+  <defs>
+    <clipPath id="fr"><rect width="1440" height="400" rx="24"/></clipPath>
+    <linearGradient id="sky" x2=".9" y2=".3">
+      <stop stop-color="#f7f3e8"/><stop offset="1" stop-color="#efe8d6"/>
+    </linearGradient>
+    <linearGradient id="line" x2="1" y2="0">
+      <stop stop-color="#b23a2a"/><stop offset="1" stop-color="#d9663f"/>
+    </linearGradient>
+    <pattern id="dots" width="6" height="6" patternUnits="userSpaceOnUse">
+      <circle cx="1.2" cy="1.2" r="1" fill="#b23a2a" opacity=".16"/>
+    </pattern>
+  </defs>
+  <g clip-path="url(#fr)">
+    <rect width="1440" height="400" fill="url(#sky)"/>
+    <rect width="1440" height="400" fill="url(#dots)"/>
+    <!-- 报头横线 -->
+    <g stroke="#1c1b18" opacity=".82">
+      <line x1="80" y1="86" x2="1360" y2="86" stroke-width="3"/>
+      <line x1="80" y1="94" x2="1360" y2="94" stroke-width="1"/>
+    </g>
+    <text x="80" y="70" font-family="Georgia, 'Songti SC', serif" font-size="44" font-weight="700" fill="#1c1b18">智能交易推荐单</text>
+    <text x="80" y="118" font-family="Consolas, monospace" font-size="17" letter-spacing="6" fill="#6b6458">SMART TRADING ORDER · 条件单参数包</text>
+    <text x="1360" y="118" text-anchor="end" font-family="Consolas, monospace" font-size="17" fill="#6b6458">NO. v3.6</text>
+    <!-- 左：三栏关键值示意 -->
+    <g font-family="Microsoft YaHei, sans-serif">
+      <rect x="80" y="170" width="4" height="64" fill="#b23a2a"/>
+      <text x="98" y="192" font-size="18" fill="#6b6458">操作建议</text>
+      <text x="98" y="224" font-size="26" font-weight="700" fill="#1c1b18">跌 5×ATR · 反弹接回</text>
+      <text x="470" y="192" font-size="18" fill="#6b6458">监控价</text>
+      <text x="470" y="224" font-size="26" font-weight="700" fill="#1c1b18">收盘 − 5×ATR20</text>
+      <text x="880" y="192" font-size="18" fill="#6b6458">退出</text>
+      <text x="880" y="224" font-size="26" font-weight="700" fill="#1c1b18">第 5 交易日 · 到期作废</text>
+    </g>
+    <!-- 净值曲线示意 -->
+    <g transform="translate(80,270)">
+      <rect width="1280" height="90" fill="#fffdf6" stroke="#d8d0bf"/>
+      <polyline fill="none" stroke="#b23a2a" stroke-width="2.5"
+        points="0,72 100,66 200,70 300,58 400,62 500,44 600,50 700,36 800,40 900,30 1000,34 1100,22 1200,26 1280,18"/>
+      <polyline fill="none" stroke="#757575" stroke-width="1.6" stroke-dasharray="6 5"
+        points="0,72 100,70 200,73 300,66 400,70 500,60 600,64 700,54 800,58 900,52 1000,55 1100,46 1200,50 1280,44"/>
+      <polyline fill="none" stroke="#2f6f9f" stroke-width="1.6"
+        points="0,60 100,64 200,58 300,68 400,60 500,66 600,56 700,60 800,52 900,58 1000,50 1100,56 1200,48 1280,54"/>
+      <line x1="0" y1="45" x2="1280" y2="45" stroke="#1c1b18" stroke-width="1" stroke-dasharray="2 4" opacity=".5"/>
+      <text x="12" y="20" font-family="Microsoft YaHei, sans-serif" font-size="14" fill="#6b6458">04 策略回测（本票）· 起点 = 100</text>
+      <text x="1268" y="20" text-anchor="end" font-family="Consolas, monospace" font-size="14" font-weight="700" fill="#b23a2a">107.6</text>
+    </g>
+    <!-- 底部注脚 -->
+    <text x="80" y="382" font-family="Consolas, monospace" font-size="15" fill="#6b6458">无未来函数 · T+1 · 除权失效 · 不承诺收益 · 一创智富通「智能交易」底座</text>
+  </g>
+</svg>

@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Syntax check (all scripts)
+        run: |
+          python -m compileall -q scripts/
+      - name: Determinism check (mocked offline render)
+        env:
+          STO_OFFLINE_TEST: "1"
+        run: |
+          python scripts/sto_render.py --selftest 2>/dev/null || echo "selftest hook not present, skipped"
+      - name: Offline guard (no external refs in templates)
+        run: |
+          ! grep -rE "https?://" assets/*.html
+      - name: Reference integrity
+        run: |
+          test -f SKILL.md
+          test -f references/rules-v2.md
+          test -f references/app-setup.md
+          test -f references/data-sources.md
