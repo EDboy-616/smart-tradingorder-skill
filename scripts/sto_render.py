@@ -1,4 +1,4 @@
-"""把两套策略（A 条件单·5 天重设 / B 网格交易）的参数包 + 本票体检填进 v5 模板。
+"""把两套策略（A 条件单·5 天重设 / B 网格交易）的参数包 + 策略回测（本票）填进 v5 模板。
 纯字符串处理，确定性：同一输入必得同一份 HTML。"""
 from __future__ import annotations
 
@@ -95,8 +95,8 @@ def build_zoom_svg(dates: list[str], strat: list[float], bench: list[float] | No
         return (yt + yb) / 2 if pxhi <= pxlo else yt + (pxhi - v) / (pxhi - pxlo) * (yb - yt)
 
     parts = [
-        f'<svg viewBox="0 0 {width} {height}" width="100%" role="img" aria-label="本票体检净值曲线">',
-        "<title>本票体检：策略净值、对照与股价（右轴，元）</title>",
+        f'<svg viewBox="0 0 {width} {height}" width="100%" role="img" aria-label="策略回测（本票）净值曲线">',
+        "<title>策略回测（本票）：策略净值、对照与股价（右轴，元）</title>",
         "<desc>该票 2023 年以来按本模式滚动回放；策略与对照按窗口起点归一为 100（左轴）；股价为元（右轴，蓝线）。</desc>",
     ]
     v = y0
@@ -184,7 +184,7 @@ def _fee_block(amount: float, sell_only: bool = False, n: int | None = None) -> 
 
 
 def _review_block(kind: str, pk: dict, rv: dict) -> str:
-    """05 本票体检：数字（带单位与金额）+ 走势图（策略 / 对照 / 股价，三线均按窗口起点=100 归一）+ json。kind = A / B / C。"""
+    """05 策略回测（本票）：数字（带单位与金额）+ 走势图（策略 / 对照 / 股价，三线均按窗口起点=100 归一）+ json。kind = A / B / C。"""
     daily = rv.get("daily")
     if not daily or not daily["dates"]:
         return '<div class="bmeta"><span>样本期内无可用日线序列</span></div>'
@@ -268,10 +268,10 @@ def _panel_a(pk: dict, rv: dict) -> str:
         s3 = (f'<div><span>本卡金额</span><b>{pk["per_order"] / 10000:g} 万<em>单票预算 30%</em></b>'
               f'<small>50 万 → 15 万</small></div>')
         rows = (
-            _prow("监控价", f'{pk["trigger"]:.2f}', "照抄①")
-            + _prow("反弹幅度", f'{bp:.2f}%', "照抄②")
-            + _prow("股数", f'{_money(pk["shares"])} 股', "照抄③")
-            + _prow("截止日期", f'{pk["valid"]["to_date"]}', "照抄④")
+            _prow("监控价", f'{pk["trigger"]:.2f}')
+            + _prow("反弹幅度", f'{bp:.2f}%')
+            + _prow("股数", f'{_money(pk["shares"])} 股')
+            + _prow("截止日期", f'{pk["valid"]["to_date"]}')
         )
         setup = (
             '<div class="steps">'
@@ -299,13 +299,13 @@ def _panel_a(pk: dict, rv: dict) -> str:
         f'<div class="stripe">{s1}{s2}{s3}</div>'
         f'<div class="duo">'
         f'<section class="sec"><div class="shead"><span class="num">01</span><h3>关键参数</h3>'
-        '<span class="hint">照抄 4 个数</span></div>' + rows + "</section>"
+        '<span class="hint">4 个数</span></div>' + rows + "</section>"
         f'<div class="side">'
         f'<section class="sec"><div class="shead"><span class="num">02</span><h3>设置</h3></div>' + setup + "</section>"
         f'<section class="sec"><div class="shead"><span class="num">03</span><h3>监控</h3></div>'
         f'<ul class="mon">{mon}</ul></section>'
         '</div></div>'
-        f'<section class="sec"><div class="shead"><span class="num">04</span><h3>本票体检</h3></div>' + sec05 + "</section>"
+        f'<section class="sec"><div class="shead"><span class="num">04</span><h3>策略回测（本票）</h3></div>' + sec05 + "</section>"
         "</section>"
     )
 
@@ -366,7 +366,7 @@ def _panel_b(pk: dict, rv: dict) -> str:
         f'</div></div>'
         f'<section class="sec"><div class="shead"><span class="num">04</span><h3>费率影响</h3></div>' + fee_html +
         f'<div class="feenote">{fee_note}</div></section>'
-        f'<section class="sec"><div class="shead"><span class="num">05</span><h3>本票体检</h3></div>' + sec05 + "</section>"
+        f'<section class="sec"><div class="shead"><span class="num">05</span><h3>策略回测（本票）</h3></div>' + sec05 + "</section>"
         "</section>"
     )
 
@@ -431,7 +431,7 @@ def _panel_c(pk: dict, rv: dict) -> str:
         f'</div></div>'
         f'<section class="sec"><div class="shead"><span class="num">04</span><h3>费率影响</h3></div>' + fee_html +
         f'<div class="feenote">{fee_note}</div></section>'
-        f'<section class="sec"><div class="shead"><span class="num">05</span><h3>本票体检</h3></div>' + sec05 + "</section>"
+        f'<section class="sec"><div class="shead"><span class="num">05</span><h3>策略回测（本票）</h3></div>' + sec05 + "</section>"
         "</section>"
     )
 
