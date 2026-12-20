@@ -262,23 +262,16 @@ def _panel_a(pk: dict, rv: dict) -> str:
     if ok:
         bp = pk.get("bounce_pct", 0.5)
         s1 = (f'<div><span>监控价</span><b>{pk["trigger"]:.2f}</b>'
-              f'<small>反弹 {bp:.2f}% 成交 · 参考 {pk["fill_ref"]:.2f} · {_money(pk["shares"])} 股</small></div>')
+              f'<small>反弹 {bp:.2f}% 成交 · {_money(pk["shares"])} 股</small></div>')
         s2 = (f'<div><span>有效期</span><b>{pk["valid"]["D"]} 交易日<em>至 {pk["valid"]["to_date"]}</em></b>'
-              f'<small>第 {pk["period_no"]} 期 · 发卡 {pk["period_date"]} · 单卡单次</small></div>')
+              f'<small>第 {pk["period_no"]} 期 · 单卡单次</small></div>')
         s3 = (f'<div><span>本卡金额</span><b>{pk["per_order"] / 10000:g} 万<em>单票预算 30%</em></b>'
-              f'<small>50 万 → 15 万 · 一次一笔</small></div>')
+              f'<small>50 万 → 15 万</small></div>')
         rows = (
-            _prow("监控价（跌到这）",
-                  f'{pk["trigger"]:.2f}<em>收盘 − {pk.get("atr_k", 5):g}×ATR20 · −{pk["drop_pct"]:.1f}%</em>', "照抄①")
-            + _prow("反弹幅度（确认用）",
-                    f'{bp:.2f}%<em>从低点反弹 0.3×ATR20 才成交 · ≥0.5%</em>', "照抄②")
-            + _prow("参考成交价",
-                    f'{pk["fill_ref"]:.2f}<em>实际以成交回执为准</em>')
+            _prow("监控价", f'{pk["trigger"]:.2f}', "照抄①")
+            + _prow("反弹幅度", f'{bp:.2f}%', "照抄②")
             + _prow("股数", f'{_money(pk["shares"])} 股', "照抄③")
-            + _prow("本卡金额", f'{_money(pk["amount"])} 元')
-            + _prow("本期", f'第 {pk["period_no"]} 期 <em>发卡 {pk["period_date"]} · 每 {pk.get("gap", 5)} 交易日一期</em>')
-            + _prow("有效期", f'{pk["valid"]["D"]} 交易日 <em>至 {pk["valid"]["to_date"]}</em>', "照抄④")
-            + _prow("下期重设日", pk["next_reset"])
+            + _prow("截止日期", f'{pk["valid"]["to_date"]}', "照抄④")
         )
         setup = (
             '<div class="steps">'
@@ -288,37 +281,31 @@ def _panel_a(pk: dict, rv: dict) -> str:
             "</div>"
         )
         mon = (
-            f'<li><b>监控</b>跌破 {pk["trigger"]:.2f} 后开始等反弹</li>'
-            f'<li><b>成交</b>从低点反弹 {bp:.2f}% 才买入（不接飞刀）</li>'
-            '<li><b>卖出</b>成交后第 5 交易日收盘前卖同股数（客户经理第 4 日提醒）</li>'
-            f'<li><b>到期</b>{pk["valid"]["to_date"]} 没触发即作废 · 单卡单次 · 除权除息失效</li>'
+            f'<li><b>成交</b>跌破 {pk["trigger"]:.2f} 后，从低点反弹 {bp:.2f}% 才买入</li>'
+            f'<li><b>到期</b>{pk["valid"]["to_date"]} 没触发即作废，单卡单次</li>'
         )
     else:
-        s1 = '<div><span>触发价</span><b>—</b><small>不建单</small></div>'
+        s1 = '<div><span>监控价</span><b>—</b><small>不建单</small></div>'
         s2 = '<div><span>有效期</span><b>—</b><small>—</small></div>'
-        s3 = '<div><span>单票预算</span><b>—</b><small>—</small></div>'
+        s3 = '<div><span>本卡金额</span><b>—</b><small>—</small></div>'
         rows = _prow("当前状态", "不做（条件不满足）")
         setup = '<div class="steps"><div class="step"><span class="n">—</span>不建单</div></div>'
         mon = '<li><b>不做</b>无需监控 · 下一交易日重评</li>'
 
-    fee_html, fee_note = _fee_block(pk.get("amount", 0.0) or 0.0, n=rv.get("n_trades")) if ok else ("", "不做，无费用测算。")
     sec05 = _review_block("A", pk, rv)
     return (
         f'<section class="mpanel" data-mode="a">'
         f'<section class="verdict{vcls}"><div class="vlabel">操作建议</div><h2>{verdict}</h2>{why}</section>'
-        '<div class="scene"><b>适用</b>空仓 / 想等回调接一批<span class="opp">已持仓 → 看另一张「保护卖卡」</span></div>'
         f'<div class="stripe">{s1}{s2}{s3}</div>'
         f'<div class="duo">'
         f'<section class="sec"><div class="shead"><span class="num">01</span><h3>关键参数</h3>'
-        '<span class="hint">四数卡：监控价 / 反弹幅度 / 数量 / 截止日</span></div>' + rows + "</section>"
+        '<span class="hint">照抄 4 个数</span></div>' + rows + "</section>"
         f'<div class="side">'
         f'<section class="sec"><div class="shead"><span class="num">02</span><h3>设置</h3></div>' + setup + "</section>"
         f'<section class="sec"><div class="shead"><span class="num">03</span><h3>监控</h3></div>'
         f'<ul class="mon">{mon}</ul></section>'
-        f'</div></div>'
-        f'<section class="sec"><div class="shead"><span class="num">04</span><h3>费率影响</h3></div>' + fee_html +
-        f'<div class="feenote">{fee_note}</div></section>'
-        f'<section class="sec"><div class="shead"><span class="num">05</span><h3>本票体检</h3></div>' + sec05 + "</section>"
+        '</div></div>'
+        f'<section class="sec"><div class="shead"><span class="num">04</span><h3>本票体检</h3></div>' + sec05 + "</section>"
         "</section>"
     )
 
