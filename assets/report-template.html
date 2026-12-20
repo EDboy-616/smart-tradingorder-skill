@@ -177,7 +177,7 @@ h1{font-size:48px;line-height:1;letter-spacing:-.035em;margin:7px 0 0;font-weigh
       var tip=panel.querySelector('.ctip'), rng=panel.querySelector('.zr');
       var btns=panel.querySelectorAll('.zbtns button');
       var statsEl=panel.querySelector('.rstats'), kind=panel.getAttribute('data-mode');
-      var W=700,H=252,xl=46,xr=648,yt=18,yb=200;
+      var W=700,H=252,xl=46,xr=692,yt=18,yb=200;
       var N=d.dates.length, lo=0, hi=N-1, drag=0, sx=0, slo=0, shi=0;
       function stepY(sp){var c=[1,2,5,10,20,25,50,100,200,250,500];for(var i=0;i<c.length;i++){if(sp/c[i]<=5)return c[i];}return 1000;}
       function stepPrice(sp){var c=[0.01,0.02,0.05,0.1,0.2,0.5,1,2,5,10,20,50,100,200,500,1000];for(var i=0;i<c.length;i++){if(sp/c[i]<=5)return c[i];}return 2000;}
@@ -266,40 +266,28 @@ h1{font-size:48px;line-height:1;letter-spacing:-.035em;margin:7px 0 0;font-weigh
         if(hi>N-1)hi=N-1; if(lo<0)lo=0;
         if(hi-lo<4){hi=Math.min(N-1,lo+4); if(hi-lo<4)lo=Math.max(0,hi-4);}
         var mn=Infinity,mx=-Infinity,i,a,b;
+        var s0=d.strat[lo]||1, b0=(d.bench&&d.bench[lo])||null, p0=(d.px&&d.px[lo])||null;
         for(i=lo;i<=hi;i++){
-          a=d.strat[i]; if(a<mn)mn=a; if(a>mx)mx=a;
-          if(d.bench){b=d.bench[i]; if(b!=null){if(b<mn)mn=b; if(b>mx)mx=b;}}
+          a=d.strat[i]/s0*100; if(a<mn)mn=a; if(a>mx)mx=a;
+          if(b0){b=d.bench[i]/b0*100; if(b<mn)mn=b; if(b>mx)mx=b;}
+          if(p0){b=d.px[i]/p0*100; if(b<mn)mn=b; if(b>mx)mx=b;}
         }
         var pad=(mx-mn)*0.08||1; mn-=pad; mx+=pad;
         var st=stepY(mx-mn), y0=Math.floor(mn/st)*st, y1=Math.ceil(mx/st)*st;
-        var ph=false, pmn=0, pmx=0, pst=1;
-        if(d.px){
-          ph=true; pmn=Infinity; pmx=-Infinity;
-          for(i=lo;i<=hi;i++){a=d.px[i]; if(a<pmn)pmn=a; if(a>pmx)pmx=a;}
-          var ppad=(pmx-pmn)*0.06||1; pmn-=ppad; pmx+=ppad;
-          pst=stepPrice(pmx-pmn); pmn=Math.floor(pmn/pst)*pst; pmx=Math.ceil(pmx/pst)*pst;
-        }
         function X(k){return xl+(xr-xl)*(k-lo)/(hi-lo);}
         function Y(v){return yt+(y1-v)/(y1-y0)*(yb-yt);}
-        function PY(v){return yt+(pmx-v)/(pmx-pmn)*(yb-yt);}
         var s='',tk;
         for(tk=y0;tk<=y1+1e-9;tk+=st){
-          s+='<line x1="46" y1="'+Y(tk).toFixed(1)+'" x2="648" y2="'+Y(tk).toFixed(1)+'" stroke="var(--line-soft)" stroke-width="1"/><text x="40" y="'+(Y(tk)+3.5).toFixed(1)+'" text-anchor="end" font-size="11" fill="var(--muted)">'+r2(tk)+'</text>';
+          s+='<line x1="46" y1="'+Y(tk).toFixed(1)+'" x2="692" y2="'+Y(tk).toFixed(1)+'" stroke="var(--line-soft)" stroke-width="1"/><text x="40" y="'+(Y(tk)+3.5).toFixed(1)+'" text-anchor="end" font-size="11" fill="var(--muted)">'+r2(tk)+'</text>';
         }
-        if(ph){
-          for(tk=pmn;tk<=pmx+1e-9;tk=Math.round((tk+pst)*1000)/1000){
-            s+='<text x="654" y="'+(PY(tk)+3.5).toFixed(1)+'" text-anchor="start" font-size="10.5" fill="var(--c3)">'+fmtPx(tk,pst)+'</text>';
-          }
-          var pp='';
-          for(i=lo;i<=hi;i++){pp+=X(i).toFixed(1)+','+PY(d.px[i]).toFixed(1)+' ';}
-          s+='<polyline points="'+pp+'" fill="none" stroke="var(--c3)" stroke-width="1.3"/>';
-        }
-        var pb='',ps='';
+        var pp='',pb='',ps='';
         for(i=lo;i<=hi;i++){
           var xx=X(i).toFixed(1);
-          ps+=xx+','+Y(d.strat[i]).toFixed(1)+' ';
-          if(d.bench&&d.bench[i]!=null)pb+=xx+','+Y(d.bench[i]).toFixed(1)+' ';
+          ps+=xx+','+Y(d.strat[i]/s0*100).toFixed(1)+' ';
+          if(b0)pb+=xx+','+Y(d.bench[i]/b0*100).toFixed(1)+' ';
+          if(p0)pp+=xx+','+Y(d.px[i]/p0*100).toFixed(1)+' ';
         }
+        if(pp)s+='<polyline points="'+pp+'" fill="none" stroke="var(--c3)" stroke-width="1.3"/>';
         if(pb)s+='<polyline points="'+pb+'" fill="none" stroke="var(--c2)" stroke-width="1.5" stroke-dasharray="5 4"/>';
         s+='<polyline points="'+ps+'" fill="none" stroke="var(--c1)" stroke-width="2"/>';
         for(i=0;i<5;i++){
@@ -343,7 +331,8 @@ h1{font-size:48px;line-height:1;letter-spacing:-.035em;margin:7px 0 0;font-weigh
         if(drag||!tip) return;
         var r=svg.getBoundingClientRect(), fx=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width));
         var k=Math.round(lo+fx*(hi-lo));
-        tip.innerHTML='<span>'+d.dates[k]+'</span><b>策略 '+d.strat[k].toFixed(1)+'</b>'+(d.bench&&d.bench[k]!=null?'<b>持有 '+d.bench[k].toFixed(1)+'</b>':'')+(d.px?'<b>股价 '+d.px[k].toFixed(2)+' 元</b>':'');
+        var s0=d.strat[lo]||1, b0=(d.bench&&d.bench[lo])||null;
+        tip.innerHTML='<span>'+d.dates[k]+'</span><b>策略 '+(d.strat[k]/s0*100).toFixed(1)+'</b>'+(b0?'<b>持有 '+(d.bench[k]/b0*100).toFixed(1)+'</b>':'')+(d.px?'<b>股价 '+d.px[k].toFixed(2)+' 元</b>':'');
         tip.style.display='block';
         tip.style.left=Math.min(r.width-170,Math.max(0,e.clientX-r.left+12))+'px';
         tip.style.top='8px';
