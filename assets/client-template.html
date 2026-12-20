@@ -7,58 +7,76 @@
 <style>
 :root{
   --bg:#eae7df; --paper:#fcfbf7; --ink:#141614; --muted:#6f7069; --faint:#a9a9a0;
-  --hair:#ddd9cd; --red:#cf2f25; --gn:#1c7a4a; --blue:#2f6f9f;
+  --hair:#ddd9cd; --red:#cf2f25; --blue:#2f6f9f;
   --sans:"Helvetica Neue",Helvetica,Arial,"PingFang SC","Microsoft YaHei",sans-serif;
   --num:"Helvetica Neue",Helvetica,Arial,sans-serif;
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.6;-webkit-font-smoothing:antialiased}
-.page{max-width:760px;margin:26px auto;background:var(--paper);border:1px solid var(--ink)}
+.page{max-width:780px;margin:26px auto;background:var(--paper);border:1px solid var(--ink)}
 .top{display:flex;justify-content:space-between;align-items:center;padding:12px 32px;border-bottom:1px solid var(--ink);font-size:12px;color:var(--muted);letter-spacing:.04em}
 .top b{color:var(--ink);letter-spacing:.1em}
-.body{padding:28px 32px 24px}
+.body{padding:26px 32px 22px}
 .head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
-.name{font-size:44px;font-weight:800;line-height:1.05;letter-spacing:-.02em}
-.sub{font-size:13px;color:var(--muted);margin-top:6px}
-.cardtag{display:inline-block;font-size:14px;font-weight:700;color:var(--paper);background:var(--ink);padding:3px 12px;margin-bottom:10px;letter-spacing:.06em}
-.who{margin-top:18px;border-left:4px solid var(--red);padding:6px 0 6px 14px;font-size:18px;font-weight:700}
-.who small{display:block;font-size:13px;font-weight:400;color:var(--muted);margin-top:2px}
-.who.alt{border-left-color:var(--faint)}
-.who.alt span{font-weight:400;color:var(--muted);font-size:15px}
-h2{font-size:15px;letter-spacing:.08em;margin:26px 0 0;padding-bottom:6px;border-bottom:2px solid var(--ink);display:flex;justify-content:space-between;align-items:baseline}
-h2 em{font-style:normal;font-size:12px;font-weight:400;color:var(--muted);letter-spacing:0}
-.nums{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:14px}
+.cardtag{display:inline-block;font-size:13px;font-weight:700;color:var(--paper);background:var(--ink);padding:3px 12px;margin-bottom:10px;letter-spacing:.08em}
+.name{font-size:46px;font-weight:800;line-height:1.02;letter-spacing:-.02em}
+.sub{font-size:13px;color:var(--muted);margin-top:7px}
+.up{color:var(--red);font-family:var(--num);font-weight:700}
+.dn{color:#1c7a4a;font-family:var(--num);font-weight:700}
+.flat{color:var(--muted);font-family:var(--num);font-weight:700}
+.choose{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:20px}
+.ch{border:1px solid var(--ink);padding:10px 14px 10px;position:relative}
+.ch b{display:block;font-size:18px;font-weight:800;line-height:1.3}
+.ch span{display:block;font-size:13px;color:var(--muted);line-height:1.55;margin-top:2px}
+.ch.a{border-top:4px solid var(--red)}
+.ch.c{border-top:4px solid var(--blue)}
+.blk{margin-top:30px;border-top:2px solid var(--ink);padding-top:16px}
+.bhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bhead .no{width:34px;height:34px;border-radius:50%;color:#fff;font-family:var(--num);font-size:19px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.blk.a .bhead .no{background:var(--red)}
+.blk.c .bhead .no{background:var(--blue)}
+.bhead b{font-size:26px;font-weight:800;letter-spacing:-.01em}
+.bhead .who-tag{font-size:13px;color:var(--muted);margin-left:2px}
+.who{margin-top:10px;border-left:4px solid var(--ink);padding:4px 0 4px 12px;font-size:17px;font-weight:700;line-height:1.5}
+.who small{display:block;font-size:13px;font-weight:400;color:var(--muted);margin-top:1px}
+.lead{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:20px 0 0;font-size:16px;font-weight:800;letter-spacing:.02em;border-bottom:1px solid var(--ink);padding-bottom:5px}
+.lead em{font-style:normal;font-size:12px;font-weight:400;color:var(--muted);letter-spacing:0}
+.nums{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:12px}
 .nums.three{grid-template-columns:repeat(3,1fr)}
-.num{border:1px solid var(--ink);padding:14px 14px 12px;min-height:118px;display:flex;flex-direction:column;justify-content:space-between}
-.num .k{font-size:14px;color:var(--muted)}
-.num .k b{color:var(--ink);font-weight:700;margin-right:6px}
-.num .v{font-family:var(--num);font-size:40px;font-weight:800;line-height:1.05;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
-.num .v small{font-family:var(--sans);font-size:15px;font-weight:600;color:var(--muted);margin-left:4px}
+.num{border:1px solid var(--ink);padding:12px 14px 10px;min-height:110px;display:flex;flex-direction:column;justify-content:space-between}
+.num .k{font-size:13.5px;color:var(--muted)}
+.num .k b{color:var(--ink);font-weight:700;margin-right:4px}
+.num .k i{font-style:normal;font-size:11px;font-weight:700;color:#fff;background:var(--red);padding:1px 5px;margin-left:4px}
+.blk.c .num .k i{background:var(--blue)}
+.num .v{font-family:var(--num);font-size:38px;font-weight:800;line-height:1.05;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.num .v small{font-family:var(--sans);font-size:14px;font-weight:700;color:var(--muted);margin-left:3px}
 .num .s{font-size:12px;color:var(--muted);line-height:1.5}
 .num.hero{background:var(--ink);color:var(--paper)}
 .num.hero .k,.num.hero .s,.num.hero .v small{color:#cfcfc6}
-.ol{margin:12px 0 0;padding:0;list-style:none;counter-reset:st}
-.ol li{counter-increment:st;position:relative;padding:8px 0 8px 42px;font-size:17px;border-bottom:1px solid var(--hair)}
+.num.hero .k b{color:var(--paper)}
+.ol{margin:10px 0 0;padding:0;list-style:none;counter-reset:st}
+.ol li{counter-increment:st;position:relative;padding:7px 0 7px 40px;font-size:16px;border-bottom:1px solid var(--hair)}
 .ol li:last-child{border-bottom:0}
-.ol li:before{content:counter(st);position:absolute;left:0;top:9px;width:26px;height:26px;border:1px solid var(--ink);font-family:var(--num);font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.ol li:before{content:counter(st);position:absolute;left:0;top:8px;width:25px;height:25px;border:1px solid var(--ink);font-family:var(--num);font-size:13.5px;font-weight:700;display:flex;align-items:center;justify-content:center}
 .ol li b{font-weight:700}
-.ol li i{font-style:normal;color:var(--muted);font-size:14px}
-.todo{margin-top:12px;border:1px solid var(--hair);background:#f6f3ea;padding:12px 16px;font-size:16px}
-.todo div{padding:3px 0}
+.ol li i{font-style:normal;color:var(--muted);font-size:13.5px}
+.todo{margin-top:10px;border:1px solid var(--hair);background:#f6f3ea;padding:10px 14px;font-size:15.5px}
+.todo div{padding:3px 0;line-height:1.6}
 .todo b{font-weight:700}
 .todo span{color:var(--muted);font-size:13px;margin-left:6px}
-.warn{margin-top:16px;font-size:12.5px;color:var(--muted);line-height:1.75;border-top:1px solid var(--hair);padding-top:10px}
+.nogo{padding:16px 0 6px;font-size:22px;font-weight:800}
+.nogo small{display:block;font-family:var(--sans);font-size:14px;font-weight:400;color:var(--muted);margin-top:4px}
+.warn{margin-top:22px;font-size:12px;color:var(--muted);line-height:1.75;border-top:1px solid var(--hair);padding-top:10px}
 .warn b{color:var(--ink)}
-.nogo{padding:26px 0;font-size:22px;font-weight:700}
-.nogo small{display:block;font-family:var(--sans);font-size:14px;font-weight:400;color:var(--muted);margin-top:6px}
 @media(max-width:640px){
   .page{margin:0;border-left:0;border-right:0}
   .top{padding:10px 18px}
-  .body{padding:22px 18px 18px}
+  .body{padding:20px 18px 16px}
   .name{font-size:36px}
+  .choose{grid-template-columns:1fr}
   .nums{grid-template-columns:1fr}
   .nums.three{grid-template-columns:1fr 1fr}
-  .num .v{font-size:34px}
+  .num .v{font-size:32px}
 }
 </style>
 </head>
@@ -66,7 +84,19 @@ h2 em{font-style:normal;font-size:12px;font-weight:400;color:var(--muted);letter
 <div class="page">
   <div class="top"><span><b>SMART TRADING ORDER</b> · 智能交易 · 客户参数卡</span><span>{{NO}}</span></div>
   <div class="body">
-    {{PANEL}}
+    <div class="head">
+      <div>
+        <div class="cardtag">客户参数卡</div>
+        <div class="name">{{NAME}}</div>
+        <div class="sub">{{CODE}} · {{ASOF}} 收盘 {{PX}} 元 <span class="{{CHG_CLASS}}">{{CHG_TEXT}}</span></div>
+      </div>
+    </div>
+    <div class="choose">
+      <div class="ch a"><b>我空仓 → 看 ① </b><span>想等它跌下来再买一批：用「低吸买卡」</span></div>
+      <div class="ch c"><b>我手里有这只票 → 看 ② </b><span>想设一条「跌破就卖」的底线：用「保护卖卡」</span></div>
+    </div>
+    {{BLOCK_A}}
+    {{BLOCK_C}}
     <div class="warn">{{FOOT}}</div>
   </div>
 </div>

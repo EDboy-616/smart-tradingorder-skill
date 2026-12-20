@@ -1,14 +1,14 @@
 """智能交易推荐单 · 命令行入口（线 2 一次性条件单：低吸买卡 + 保护卖卡）。
 
-每只票输出 4 张单文件 HTML：
-  投顾底稿（含 01–05、费率影响、本票体检）2 张 + 客户参数卡（只放数字、App 步骤、什么时候做什么）2 张。
+每只票输出 3 张单文件 HTML：
+  投顾底稿（含 01–05、费率影响、本票体检）2 张 + 客户参数卡 1 张（合并两卡：① 低吸买·空仓用；② 保护卖·已持仓用）。
 
 用法：
   python sto.py 600519
   python sto.py 贵州茅台 --out-dir output
   python sto.py 600519 --json
 
-流程：解析代码/名称 -> 拉日线（不复权）-> 两张卡（A 低吸买 / C 保护卖）+ 本票体检 -> 填 v5 底稿模板与客户版模板 -> 写 4 张 HTML。
+流程：解析代码/名称 -> 拉日线（不复权）-> 两张卡（A 低吸买 / C 保护卖）+ 本票体检 -> 填 v5 底稿模板与客户版模板 -> 写 3 张 HTML。
 同一交易日、同一只票重复运行，输出文件逐字节一致。
 """
 from __future__ import annotations
@@ -87,7 +87,6 @@ def run(query: str, out_dir: str, history_start: str = sto_fetch.HISTORY_START) 
     rc = M.review_c(bars, code=code)
 
     pages = sto_render.render_pages(pa, ra, pc, rc)
-    cpages = sto_render.render_client_pages(pa, pc)
     out_dir_path = Path(out_dir)
     out_dir_path.mkdir(parents=True, exist_ok=True)
     outs = {}
@@ -98,13 +97,12 @@ def run(query: str, out_dir: str, history_start: str = sto_fetch.HISTORY_START) 
         data = html.encode("utf-8")
         out_path.write_bytes(data)
         outs[key] = {"path": str(out_path), "sha256": hashlib.sha256(data).hexdigest()}
-    for key, tag in (("a", "低吸买_客户版"), ("c", "保护卖_客户版")):
-        html = cpages[key]
-        _assert_offline(html)
-        out_path = out_dir_path / f"{pa['date']}_{_safe_name(name)}_{code}_{tag}.html"
-        data = html.encode("utf-8")
-        out_path.write_bytes(data)
-        outs[key + "_client"] = {"path": str(out_path), "sha256": hashlib.sha256(data).hexdigest()}
+    chtml = sto_render.render_client_page(pa, pc)
+    _assert_offline(chtml)
+    cout = out_dir_path / f"{pa['date']}_{_safe_name(name)}_{code}_客户版.html"
+    cdata = chtml.encode("utf-8")
+    cout.write_bytes(cdata)
+    outs["client"] = {"path": str(cout), "sha256": hashlib.sha256(cdata).hexdigest()}
 
     return {
         "ok": True, "name": name, "code": code, "symbol": symbol,
@@ -155,8 +153,7 @@ def main(argv: list[str] | None = None) -> int:
           f"{cr['total_ret'] * 100:+.2f}% / 最大回撤 {cr['max_dd'] * 100:.1f}%")
     print(f"  输出（低吸买）：{r['out']['a']['path']}  (sha256 {r['out']['a']['sha256'][:16]}…)")
     print(f"  输出（保护卖）：{r['out']['c']['path']}  (sha256 {r['out']['c']['sha256'][:16]}…)")
-    for k, lbl in (("a_client", "低吸买·客户版"), ("c_client", "保护卖·客户版")):
-        print(f"  输出（{lbl}）：{r['out'][k]['path']}  (sha256 {r['out'][k]['sha256'][:16]}…)")
+    print(f"  输出（客户版）：{r['out']['client']['path']}  (sha256 {r['out']['client']['sha256'][:16]}…)")
     return 0
 
 
