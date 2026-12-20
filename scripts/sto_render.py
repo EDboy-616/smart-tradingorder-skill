@@ -257,37 +257,41 @@ def _review_block(kind: str, pk: dict, rv: dict) -> str:
 def _panel_a(pk: dict, rv: dict) -> str:
     ok = pk.get("ok", False)
     vcls = "" if ok else " nogo"
-    verdict = f'跌 {pk.get("atr_k", 5):g}×ATR 挂单' if ok else "不做"
+    verdict = f'跌 {pk.get("atr_k", 5):g}×ATR 后反弹接回' if ok else "不做"
     why = "" if ok else f'<div class="vwhy">{pk.get("why", "")}</div>'
     if ok:
-        s1 = (f'<div><span>触发价</span><b>{pk["trigger"]:.2f}</b>'
-              f'<small>委托价 {pk["order"]:.2f} · {_money(pk["shares"])} 股 · {_money(pk["amount"])} 元</small></div>')
+        bp = pk.get("bounce_pct", 0.5)
+        s1 = (f'<div><span>监控价</span><b>{pk["trigger"]:.2f}</b>'
+              f'<small>反弹 {bp:.2f}% 成交 · 参考 {pk["fill_ref"]:.2f} · {_money(pk["shares"])} 股</small></div>')
         s2 = (f'<div><span>有效期</span><b>{pk["valid"]["D"]} 交易日<em>至 {pk["valid"]["to_date"]}</em></b>'
-              f'<small>第 {pk["period_no"]} 期 · 发卡 {pk["period_date"]} · 最多 {pk["slots"]} 张</small></div>')
-        s3 = (f'<div><span>单票预算</span><b>30%<em>可用资金</em></b>'
-              f'<small>{pk["slots"]} 张 × {pk["per_order"] / 10000:g} 万（50 万 → 15 万）</small></div>')
+              f'<small>第 {pk["period_no"]} 期 · 发卡 {pk["period_date"]} · 单卡单次</small></div>')
+        s3 = (f'<div><span>本卡金额</span><b>{pk["per_order"] / 10000:g} 万<em>单票预算 30%</em></b>'
+              f'<small>50 万 → 15 万 · 一次一笔</small></div>')
         rows = (
-            _prow("触发价（监控价）",
+            _prow("监控价（跌到这）",
                   f'{pk["trigger"]:.2f}<em>收盘 − {pk.get("atr_k", 5):g}×ATR20 · −{pk["drop_pct"]:.1f}%</em>', "照抄①")
-            + _prow("委托价", f'{pk["order"]:.2f}<em>自定义</em>', "照抄②")
-            + _prow("单张股数", f'{_money(pk["shares"])} 股', "照抄③")
-            + _prow("单张金额", f'{_money(pk["amount"])} 元')
+            + _prow("反弹幅度（确认用）",
+                    f'{bp:.2f}%<em>从低点反弹 0.3×ATR20 才成交 · ≥0.5%</em>', "照抄②")
+            + _prow("参考成交价",
+                    f'{pk["fill_ref"]:.2f}<em>实际以成交回执为准</em>')
+            + _prow("股数", f'{_money(pk["shares"])} 股', "照抄③")
+            + _prow("本卡金额", f'{_money(pk["amount"])} 元')
             + _prow("本期", f'第 {pk["period_no"]} 期 <em>发卡 {pk["period_date"]} · 每 {pk.get("gap", 5)} 交易日一期</em>')
             + _prow("有效期", f'{pk["valid"]["D"]} 交易日 <em>至 {pk["valid"]["to_date"]}</em>', "照抄④")
             + _prow("下期重设日", pk["next_reset"])
         )
         setup = (
             '<div class="steps">'
-            '<div class="step"><span class="n">01</span>交易 → 智能交易 → 定价买入</div>'
-            '<div class="step"><span class="n">02</span>照 01 四数卡填：监控价 / 委托价（自定义）/ 股数 / 截止日</div>'
-            '<div class="step"><span class="n">03</span>每 5 交易日一期再挂一张（旧单不撤）；成交后第 5 交易日手动卖</div>'
+            '<div class="step"><span class="n">01</span>交易 → 智能交易 → 反弹买入</div>'
+            '<div class="step"><span class="n">02</span>照卡填：监控价 / 反弹幅度 / 数量 / 截止日</div>'
+            '<div class="step"><span class="n">03</span>成交后第 5 交易日收盘前卖同股数；没成交到期自动作废</div>'
             "</div>"
         )
         mon = (
-            f'<li><b>触发</b>跌到 {pk["trigger"]:.2f} 即委托</li>'
-            '<li><b>成交</b>触发≠成交 · T+1 可卖</li>'
-            '<li><b>卖出</b>成交后第 5 交易日手动卖同股数</li>'
-            f'<li><b>到期</b>{pk["valid"]["to_date"]} 作废 · 每 {pk.get("gap", 5)} 交易日新一期 · 除权除息失效</li>'
+            f'<li><b>监控</b>跌破 {pk["trigger"]:.2f} 后开始等反弹</li>'
+            f'<li><b>成交</b>从低点反弹 {bp:.2f}% 才买入（不接飞刀）</li>'
+            '<li><b>卖出</b>成交后第 5 交易日收盘前卖同股数（客户经理第 4 日提醒）</li>'
+            f'<li><b>到期</b>{pk["valid"]["to_date"]} 没触发即作废 · 单卡单次 · 除权除息失效</li>'
         )
     else:
         s1 = '<div><span>触发价</span><b>—</b><small>不建单</small></div>'
@@ -306,7 +310,7 @@ def _panel_a(pk: dict, rv: dict) -> str:
         f'<div class="stripe">{s1}{s2}{s3}</div>'
         f'<div class="duo">'
         f'<section class="sec"><div class="shead"><span class="num">01</span><h3>关键参数</h3>'
-        '<span class="hint">四数卡：监控价 / 委托价 / 数量 / 截止日</span></div>' + rows + "</section>"
+        '<span class="hint">四数卡：监控价 / 反弹幅度 / 数量 / 截止日</span></div>' + rows + "</section>"
         f'<div class="side">'
         f'<section class="sec"><div class="shead"><span class="num">02</span><h3>设置</h3></div>' + setup + "</section>"
         f'<section class="sec"><div class="shead"><span class="num">03</span><h3>监控</h3></div>'
@@ -493,7 +497,7 @@ def render_pages(pa: dict, ra: dict, pc: dict, rc: dict) -> dict[str, str]:
 # ================= 客户版参数卡（一张纸合并两张卡：先分流空仓/持仓，再给数字 + App 步骤） =================
 def _client_block_a(pk: dict) -> str:
     bh = ('<div class="bhead"><span class="no">①</span><b>低吸买卡</b>'
-          '<span class="who-tag">空仓用 · 等它跌了再接</span></div>')
+          '<span class="who-tag">空仓用 · 跌了反弹才接，不接飞刀</span></div>')
     if not pk.get("ok"):
         return (f'<section class="blk a">{bh}'
                 f'<div class="nogo">这只票本期不发低吸买卡<small>{pk.get("why", "条件不满足")}</small></div></section>')
@@ -503,10 +507,10 @@ def _client_block_a(pk: dict) -> str:
         '<small>已经拿着这只票 → 看下面 ② 保护卖卡</small></div>'
         '<div class="lead">照这 4 个数填<em>原样抄，不用自己算</em></div>'
         '<div class="nums">'
-        f'<div class="num hero"><div class="k"><b>①</b>跌到多少买（监控价）</div>'
-        f'<div class="v">{pk["trigger"]:.2f}</div><div class="s">跌到这个价，系统自动替你报单</div></div>'
-        f'<div class="num"><div class="k"><b>②</b>挂多少钱买（委托价）</div>'
-        f'<div class="v">{pk["order"]:.2f}</div><div class="s">App 里选「自定义」填这个数</div></div>'
+        f'<div class="num hero"><div class="k"><b>①</b>跌到多少开始等（监控价）</div>'
+        f'<div class="v">{pk["trigger"]:.2f}</div><div class="s">跌到这个价后开始盯反弹</div></div>'
+        f'<div class="num"><div class="k"><b>②</b>反弹多少才买（反弹幅度）</div>'
+        f'<div class="v">{pk.get("bounce_pct", 0.5):.2f}<small>%</small></div><div class="s">从低点涨回来这么多才买，不接飞刀</div></div>'
         f'<div class="num"><div class="k"><b>③</b>买多少（数量）</div>'
         f'<div class="v">{_money(pk["shares"])}<small>股</small></div><div class="s">约 {_money(pk["amount"])} 元</div></div>'
         f'<div class="num"><div class="k"><b>④</b>挂到哪天（截止日期）</div>'
@@ -515,8 +519,8 @@ def _client_block_a(pk: dict) -> str:
         '</div>'
         '<div class="lead">手机上怎么设<em>一创智富通 App · 3 步</em></div>'
         '<ol class="ol">'
-        '<li><b>交易 → 智能交易 → 定价买入</b></li>'
-        f'<li>股票选 <b>{pk["code"]}</b>；监控价填 <b>{pk["trigger"]:.2f}</b>；委托价选「自定义」填 <b>{pk["order"]:.2f}</b>；'
+        '<li><b>交易 → 智能交易 → 反弹买入</b></li>'
+        f'<li>股票选 <b>{pk["code"]}</b>；监控价填 <b>{pk["trigger"]:.2f}</b>；反弹幅度选「自定义」填 <b>{pk.get("bounce_pct", 0.5):.2f}%</b>；'
         f'数量填 <b>{_money(pk["shares"])} 股</b>；截止日期选 <b>{pk["valid"]["to_date"]}</b></li>'
         '<li>核对一遍，提交 <i>（挂好后不用盯着）</i></li>'
         '</ol>'
@@ -524,7 +528,7 @@ def _client_block_a(pk: dict) -> str:
         '<div class="todo">'
         f'<div><b>第 5 个交易日收盘前，把这 {_money(pk["shares"])} 股全部卖掉</b>'
         '<span>客户经理第 4 天会提醒你；不看涨跌，到点就卖</span></div>'
-        f'<div><b>没买到？</b><span>价没到就自动到期；每 5 个交易日可以再挂一张新卡（下次重设 {pk["next_reset"]}），最多同时挂 4 张</span></div>'
+        f'<div><b>没买到？</b><span>到期自动作废，这期就结束了；每 5 个交易日出一张新卡（下次重设 {pk["next_reset"]}）</span></div>'
         '</div></section>'
     )
 

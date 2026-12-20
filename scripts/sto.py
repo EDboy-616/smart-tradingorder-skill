@@ -133,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
     a = r["a"]
     print(f"  [低吸买卡] {a['verdict']}" + (f" · {a['why']}" if a.get('why') else ""))
     if a.get("ok"):
-        print(f"    第 {a['period_no']} 期（发卡 {a['period_date']}）· 触发 {a['trigger']:.2f} → 委托 {a['order']:.2f} · "
+        print(f"    第 {a['period_no']} 期（发卡 {a['period_date']}）· 监控 {a['trigger']:.2f} · 反弹 {a.get('bounce_pct', 0):.2f}% 成交 · "
               f"{a['shares']:,} 股 · {a['amount']:,.0f} 元 · 有效期 {a['valid_D']} 日至 {a['valid_to']} · "
               f"下期重设 {a['next_reset']}")
     ar = a["review"]

@@ -14,13 +14,14 @@ from statistics import mean
 import sto_rule as R
 
 # ---------- A：低吸买卡 ----------
-A_ATR_K = 5.0        # 触发价 = 收盘 − 5 × ATR20（波动归一化）
-A_GAP = 5            # 每 5 个交易日加挂一张
+A_ATR_K = 5.0        # 监控价 = 收盘 − 5 × ATR20（波动归一化）
+A_GAP = 5            # 每 5 个交易日一期（单卡单次）
 A_VALID = 20         # 每张有效期 20 交易日
 A_HOLD = 5           # 成交后第 5 个交易日收盘卖
-A_SLOTS = 4          # 同时最多 4 张
+A_SLOTS = 1          # 单卡单次：手上无活卡才发新卡（v2）
+A_BOUNCE = 0.3       # 反弹确认幅度：从低点反弹 0.3×ATR20 才成交（底座「反弹买入」）
 A_BUDGET = R.BUDGET_TOTAL          # 15 万
-A_PER = A_BUDGET / A_SLOTS         # 3.75 万 / 张
+A_PER = A_BUDGET                    # 单卡 = 整笔预算 15 万（单卡单次）
 A_OFFSET = R.ORDER_OFFSET
 A_MIN_AMT = 0.5e8    # 近 60 日日均成交额下限（元）
 
@@ -135,14 +136,20 @@ def build_pack_a(bars: list[dict], name: str = "", code: str = "") -> dict:
 
     a = R.atr_at(bars, i)
     trig = R.round2(close - A_ATR_K * a) if a > 0 else 0.0
-    gate("触发价", trig > 0.01,
+    gate("监控价", trig > 0.01,
          f"收盘 − {A_ATR_K:g}×ATR20（{a:.2f}）＝ {trig:.2f}"
          if trig > 0.01 else f"波动过大：{A_ATR_K:g}×ATR（{a:.2f}）已超过股价")
-    order = R.round2(trig + A_OFFSET) if trig > 0.01 else 0.0
+    bounce_pct = round(A_BOUNCE * a / trig * 100, 2) if trig > 0.01 else 0.0
+    gate("反弹幅度", 0.5 <= bounce_pct <= 10.0,
+         f"从低点反弹 {bounce_pct:.2f}%（0.3×ATR20）成交"
+         if 0.5 <= bounce_pct <= 10.0 else
+         f"反弹幅度 {bounce_pct:.2f}% 超出底座可行区 0.5%–10%，本期不适用")
+    fill_ref = R.round2(trig + A_BOUNCE * a) if trig > 0.01 else 0.0
+    order = fill_ref
     sh = _shares(A_PER, order, code) if order > 0 else 0
     gate("手数", sh > 0,
-         f"单张 {sh:,} 股 × {order:.2f} 元 ≈ {sh * order:,.0f} 元" if sh > 0
-         else f"单张 {A_PER:,.0f} 元不足一手（委托价 {order:.2f}）")
+         f"参考成交 {sh:,} 股 × {order:.2f} 元 ≈ {sh * order:,.0f} 元" if sh > 0
+         else f"单卡 {A_PER:,.0f} 元不足一手（参考价 {order:.2f}）")
     amt60 = amt60_at(bars, i, code)
     gate("活跃度", amt60 >= A_MIN_AMT,
          f"近 60 日日均成交额 {amt60 / 1e8:.2f} 亿（≥ {A_MIN_AMT / 1e8:g} 亿）" if amt60 >= A_MIN_AMT
@@ -154,7 +161,7 @@ def build_pack_a(bars: list[dict], name: str = "", code: str = "") -> dict:
         "trigger": trig, "order": order, "shares": sh,
         "amount": R.round2(sh * order), "valid": {"D": A_VALID, "to_date": vd},
         "next_reset": nr, "hold": A_HOLD, "per_order": A_PER, "slots": A_SLOTS,
-        "atr": a, "atr_k": A_ATR_K,
+        "atr": a, "atr_k": A_ATR_K, "bounce_pct": bounce_pct, "fill_ref": fill_ref,
         "drop_pct": (close - trig) / close * 100.0 if trig > 0 else 0.0,
         "amt60": amt60, "period_no": pno, "period_date": pdate, "gap": A_GAP,
     })
@@ -165,6 +172,8 @@ def build_pack_a(bars: list[dict], name: str = "", code: str = "") -> dict:
 
 
 def review_a(bars: list[dict], fee: float = R.BASE_FEE, code: str = "", budget: float | None = None) -> dict:
+    """v2 单卡体检：反弹买入（P=close−5×ATR20，跌破后从低点反弹 0.3×ATR20 成交）
+    + 第 5 交易日收盘卖 + 单卡单次（一笔未了不发新卡）。除权清仓、无未来函数。"""
     budget = A_BUDGET if budget is None else budget
     n = len(bars)
     start = REVIEW_MIN_IDX
@@ -186,6 +195,7 @@ def review_a(bars: list[dict], fee: float = R.BASE_FEE, code: str = "", budget: 
 
     for j in range(start, n):
         b = bars[j]
+        active = bool(lots) or bool(orders)
         if b.get("ex_div"):
             px = bars[j - 1]["close"]
             for L in lots:
@@ -197,22 +207,32 @@ def review_a(bars: list[dict], fee: float = R.BASE_FEE, code: str = "", budget: 
             lots = []
             orders = []
         else:
-            if (j - start) % A_GAP == 0:
+            if (not active) and (j - start) % A_GAP == 0:
                 a = R.atr_at(bars, j)
                 trig = R.round2(b["close"] - A_ATR_K * a) if a > 0 else 0.0
-                od = R.round2(trig + A_OFFSET) if trig > 0.01 else 0.0
-                sh = _shares(A_PER, od, code) if od > 0 else 0
-                if sh > 0:
-                    orders.append({"j0": j, "trig": trig, "order": od, "sh": sh})
-                    ods.append(b["date"])
-                    n_orders += 1
+                if trig > 0.01:
+                    sh = _shares(A_PER, R.round2(trig + A_BOUNCE * a), code)
+                    if sh > 0:
+                        orders.append({"j0": j, "P": trig, "sh": sh, "a": a,
+                                       "deadline": j + A_VALID, "trough": None})
+                        ods.append(b["date"])
+                        n_orders += 1
             for o in list(orders):
-                if j > o["j0"] and b["low"] <= o["trig"]:
-                    cost = o["sh"] * o["order"] + _comm(o["sh"] * o["order"], fee)
-                    if cost <= cash + 1e-6:
-                        cash -= cost
-                        lots.append({"buy": o["order"], "sh": o["sh"], "bj": j})
-                    orders.remove(o)          # 成交或资金不足失败，都离开挂单池
+                if j <= o["j0"]:
+                    continue
+                done = False
+                if b["low"] <= o["P"]:
+                    o["trough"] = b["low"] if o["trough"] is None else min(o["trough"], b["low"])
+                    target = R.round2(o["trough"] + A_BOUNCE * o["a"])
+                    if b["high"] >= target and o["trough"] < o["P"]:
+                        fp = target
+                        cost = o["sh"] * fp + _comm(o["sh"] * fp, fee)
+                        if cost <= cash + 1e-6:
+                            cash -= cost
+                            lots.append({"buy": fp, "sh": o["sh"], "bj": j})
+                        done = True
+                if done or j >= o["deadline"]:
+                    orders.remove(o)
             for L in list(lots):
                 if j - L["bj"] >= A_HOLD:
                     px = b["close"]
@@ -222,12 +242,11 @@ def review_a(bars: list[dict], fee: float = R.BASE_FEE, code: str = "", budget: 
                     trades.append({"d": b["date"], "net": proceeds - cost,
                                    "ret": (proceeds - cost) / cost if cost else 0.0})
                     lots.remove(L)
-            orders = [o for o in orders if j < o["j0"] + A_VALID]
         eq = cash + sum(L["sh"] * b["close"] for L in lots)
         dates.append(b["date"])
         strat.append(eq)
 
-    if lots:  # 期末按收盘清算，避免浮盈亏
+    if lots:  # 期末按收盘清算，并把清算后权益补进曲线
         for L in lots:
             px = bars[-1]["close"]
             proceeds = L["sh"] * px - _comm(L["sh"] * px, fee) - L["sh"] * px * R.STAMP_TAX
@@ -236,6 +255,8 @@ def review_a(bars: list[dict], fee: float = R.BASE_FEE, code: str = "", budget: 
             trades.append({"d": bars[-1]["date"], "net": proceeds - cost,
                            "ret": (proceeds - cost) / cost if cost else 0.0})
         lots = []
+        strat[-1] = cash
+        eq = cash
 
     daily = _daily_from(bars, start, budget, dates, strat)
     daily["per_amt"] = A_PER
