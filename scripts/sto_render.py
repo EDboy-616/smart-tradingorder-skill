@@ -601,3 +601,8 @@ def render_client_page(pa: dict, pc: dict) -> str:
     for k, v in tokens.items():
         html = html.replace(k, v)
     return html
+
+
+def render_pool_page(rows):
+    from sto_pool import render_pool_page as _r
+    return _r(rows)

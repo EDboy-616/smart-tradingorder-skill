@@ -47,6 +47,7 @@ def _mode_summary(pk: dict, rv: dict) -> dict:
         out.update({
             "verdict": f'跌 {pk.get("atr_k", 5):g}×ATR 挂单' if pk.get("ok") else "不做",
             "trigger": pk.get("trigger"), "order": pk.get("order"),
+            "bounce_pct": pk.get("bounce_pct"), "fill_ref": pk.get("fill_ref"),
             "shares": pk.get("shares"), "amount": pk.get("amount"),
             "period_no": pk.get("period_no"), "period_date": pk.get("period_date"),
             "valid_D": (pk.get("valid") or {}).get("D"),
@@ -112,12 +113,53 @@ def run(query: str, out_dir: str, history_start: str = sto_fetch.HISTORY_START) 
     }
 
 
+
+# =============== 组合池（低吸池：一次跑 N 只票，出一张状态总表） ===============
+
+def run_pool(queries: list[str], out_dir: str = "output") -> dict:
+    rows = []
+    for q in queries:
+        try:
+            r = run(q, out_dir)
+        except Exception as exc:  # 单票失败不拖垮整池
+            rows.append({"code": q, "name": q, "ok": False, "why": str(exc)})
+            continue
+        a = r["a"]
+        rv = a.get("review") or {}
+        rows.append({
+            "code": r["code"], "name": r["name"], "ok": a.get("ok"), "why": a.get("why", ""),
+            "close": r["close"], "date": r["date"],
+            "trigger": a.get("trigger"), "bounce_pct": a.get("bounce_pct"),
+            "fill_ref": a.get("fill_ref"), "shares": a.get("shares"), "amount": a.get("amount"),
+            "valid_to": a.get("valid_to"), "period_no": a.get("period_no"),
+            "period_date": a.get("period_date"), "next_reset": a.get("next_reset"),
+            "n_trades": rv.get("n_trades"), "win_rate": rv.get("win_rate"),
+            "total_ret": rv.get("total_ret"), "max_dd": rv.get("max_dd"),
+        })
+    html = sto_render.render_pool_page(rows)
+    out_path = Path(out_dir) / "组合池_低吸状态表.html"
+    data = html.encode("utf-8")
+    out_path.write_bytes(data)
+    ok_n = sum(1 for x in rows if x.get("ok"))
+    print(f"组合池：{len(queries)} 只 · 本期可发卡 {ok_n} · 输出 {out_path}")
+    return {"ok": True, "n": len(queries), "ok_n": ok_n, "path": str(out_path)}
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="智能交易推荐单：输入股票代码或名称，输出两张 v5 展示页 HTML（低吸买 / 保护卖各一张）")
     parser.add_argument("query", help="股票代码（600519 / sh600519）或名称（贵州茅台）")
     parser.add_argument("--out-dir", default="output", help="输出目录，默认 ./output")
     parser.add_argument("--json", action="store_true", help="只输出 JSON 摘要")
+    parser.add_argument("--pool", action="store_true", help="把输入当作逗号分隔的多只票，输出组合池状态表")
     args = parser.parse_args(argv)
+
+    if getattr(args, "pool", False):
+        codes = [x.strip() for x in args.query.split(",") if x.strip()]
+        try:
+            run_pool(codes, args.out_dir)
+        except Exception as exc:
+            print(f"[失败] {exc}")
+            return 2
+        return 0
 
     try:
         r = run(args.query, args.out_dir)
