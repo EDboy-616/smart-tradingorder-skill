@@ -48,22 +48,42 @@ def _nice_step(span: float) -> float:
     return 1000.0
 
 
+def _nice_step_fine(span: float) -> float:
+    for s in (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000):
+        if span / s <= 5:
+            return float(s)
+    return 2000.0
+
+
+def _fmt_px(v: float, step: float) -> str:
+    d = 2 if step < 0.1 else (1 if step < 1 else 0)
+    return f"{v:.{d}f}"
+
+
 def build_zoom_svg(dates: list[str], strat: list[float], bench: list[float] | None,
                    px: list[float] | None = None) -> str:
-    """三线同一底座：策略、对照、股价全部以「显示窗口起点 = 100」重算（左轴单轴）。"""
+    """左轴：策略净值（红实线）、对照（黑虚线），两者按窗口起点=100 归一；
+    右轴：股价（蓝线，元）。"""
     width, height = 700, 252
-    xl, xr, yt, yb = 46.0, 692.0, 18.0, 200.0
+    xl, xr, yt, yb = 46.0, 648.0, 18.0, 200.0
     n = len(dates)
     if not n:
         return ""
-    pxn = [v / px[0] * 100.0 for v in px] if px and px[0] else []
-    vals = list(strat) + ([v for v in bench if v is not None] if bench else []) + pxn
+    vals = list(strat) + ([v for v in bench if v is not None] if bench else [])
     lo, hi = min(vals), max(vals)
     pad = (hi - lo) * 0.08 or 1.0
     lo, hi = lo - pad, hi + pad
     step = _nice_step(hi - lo)
     y0 = math.floor(lo / step) * step
     y1 = math.ceil(hi / step) * step
+    pxlo, pxhi, pstep = 0.0, 0.0, 1.0
+    if px:
+        pxlo, pxhi = min(px), max(px)
+        ppad = (pxhi - pxlo) * 0.06 or 1.0
+        pxlo, pxhi = pxlo - ppad, pxhi + ppad
+        pstep = _nice_step_fine(pxhi - pxlo)
+        pxlo = math.floor(pxlo / pstep) * pstep
+        pxhi = math.ceil(pxhi / pstep) * pstep
 
     def x_at(i: int) -> float:
         return xl if n <= 1 else xl + (xr - xl) * i / (n - 1)
@@ -71,10 +91,13 @@ def build_zoom_svg(dates: list[str], strat: list[float], bench: list[float] | No
     def y_at(v: float) -> float:
         return (yt + yb) / 2 if y1 <= y0 else yt + (y1 - v) / (y1 - y0) * (yb - yt)
 
+    def yp_at(v: float) -> float:
+        return (yt + yb) / 2 if pxhi <= pxlo else yt + (pxhi - v) / (pxhi - pxlo) * (yb - yt)
+
     parts = [
         f'<svg viewBox="0 0 {width} {height}" width="100%" role="img" aria-label="本票体检净值曲线">',
-        "<title>本票体检：策略、对照与股价（三者起点均为 100）</title>",
-        "<desc>该票 2023 年以来按本模式滚动回放，起点归一为 100；对照为不挂止损/买入持有；蓝线为股价同一起点归一（非元）。</desc>",
+        "<title>本票体检：策略净值、对照与股价（右轴，元）</title>",
+        "<desc>该票 2023 年以来按本模式滚动回放；策略与对照按窗口起点归一为 100（左轴）；股价为元（右轴，蓝线）。</desc>",
     ]
     v = y0
     while v <= y1 + 1e-9:
@@ -84,8 +107,14 @@ def build_zoom_svg(dates: list[str], strat: list[float], bench: list[float] | No
             f'<text x="{xl - 6:.0f}" y="{yy + 3.5:.1f}" text-anchor="end" font-size="11" fill="var(--muted)">{_num(round(v, 2))}</text>'
         )
         v += step
-    if pxn:
-        pts = " ".join(f"{x_at(i):.1f},{y_at(v):.1f}" for i, v in enumerate(pxn))
+    if px:
+        pv = pxlo
+        while pv <= pxhi + 1e-9:
+            parts.append(
+                f'<text x="{xr + 6:.0f}" y="{yp_at(pv) + 3.5:.1f}" text-anchor="start" font-size="10.5" fill="var(--c3)">{_fmt_px(pv, pstep)}</text>'
+            )
+            pv = round(pv + pstep, 4)
+        pts = " ".join(f"{x_at(i):.1f},{yp_at(v):.1f}" for i, v in enumerate(px))
         parts.append(f'<polyline points="{pts}" fill="none" stroke="var(--c3)" stroke-width="1.3"/>')
     if bench:
         pts = " ".join(f"{x_at(i):.1f},{y_at(v):.1f}" for i, v in enumerate(bench) if v is not None)
@@ -218,7 +247,7 @@ def _review_block(kind: str, pk: dict, rv: dict) -> str:
         f'<div class="chartbox">{svg}<div class="ctip"></div></div>'
         f'<div class="lg"><span><i class="s1"></i>{lg1}</span>'
         f'<span><i class="s2"></i>{lg2}</span>'
-        f'<span><i class="s3"></i>股价（起点=100）</span></div>'
+        f'<span><i class="s3"></i>股价（元，右轴）</span></div>'
         f'<div class="bmeta"><span>样本 {daily["dates"][0]} → {daily["dates"][-1]} · '
         f'{len(daily["dates"])} 交易日 · {meta}</span></div>'
         f'<script class="cdata" type="application/json">{js}</script>'
