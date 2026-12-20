@@ -80,14 +80,15 @@ def resolve(query: str) -> dict:
                 raise FetchError(f"不支持该代码：{code}（仅沪深 A 股）")
         hits = _smartbox(code)
         hit = next(
-            (h for h in hits if h["code"] == code and h["market"] == market and h["type"] == "GP-A"),
+            (h for h in hits if h["code"] == code and h["market"] == market
+             and str(h.get("type", "")).startswith("GP-A")),
             None,
         )
         if hit is None:
             raise FetchError(f"未找到沪深 A 股代码 {code}")
         return {"symbol": market + code, "code": code, "market": market, "name": hit["name"]}
 
-    hits = [h for h in _smartbox(q) if h.get("type") == "GP-A"]
+    hits = [h for h in _smartbox(q) if str(h.get("type", "")).startswith("GP-A")]
     if not hits:
         raise FetchError(f"未找到名称匹配「{q}」的沪深 A 股")
     exact = [h for h in hits if h["name"] == q]
