@@ -33,14 +33,18 @@ def _screen_short(label: str, txt: str) -> str:
     s = txt.split("（")[0]
     if label == "历史数据":
         return s.replace(" 个交易日", " 交易日")
-    if label == "波动":
-        return s.replace("（需 ≥ 1.5%）", "")
-    if label == "位置":
-        return s.replace("区间位置 ", "")
-    if label == "活跃度":
+    if label == "波动适中":
+        return s
+    if label == "区间结构":
+        return s
+    if label == "长期横盘":
+        return s.replace("250日涨跌", "250日").replace("收/MA250", "年线").replace("20日斜率", "斜率")
+    if label == "震荡强度":
+        return s.replace("ADX14 ", "ADX ")
+    if label == "来回穿越":
+        return s.replace("近60日穿越MA20 ", "MA20 ").replace(" 次", "次")
+    if label == "流动性":
         return s.split("日均成交额 ")[-1].replace(" 亿", " 亿/日")
-    if label == "手数":
-        return s.replace("每笔 ", "").split(" ≈")[0]
     return s
 
 

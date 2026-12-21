@@ -36,12 +36,15 @@ def _safe_name(name: str) -> str:
     return re.sub(r'[\\/:*?"<>|\s]+', "", name) or "股票"
 
 
-_OFFLINE_FORBIDDEN = ("http://", "https://", "src=", "href=", "@import", "url(")
+_OFFLINE_FORBIDDEN = ("http://", "https://", "src=", "href=", "@import")
 
 
 def _assert_offline(html: str) -> None:
     low = html.lower()
     hits = [t for t in _OFFLINE_FORBIDDEN if t in low]
+    # url(...) 仅允许同文档锚点引用（如 SVG 渐变 url(#btArea-all)），其余外部 url 一律拦截
+    if any(not low.startswith("#", m.end()) for m in re.finditer(r"url\(", low)):
+        hits.append("url(")
     if hits:
         raise RuntimeError("输出含外部引用（" + ", ".join(hits) + "），不符合离线单文件要求")
 

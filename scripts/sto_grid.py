@@ -2,10 +2,9 @@
 
 核心口径（一创智富通 App · 网格交易）：
 - 先筛选，只有全部条件通过才进入参数计算；
-- 初始先买 1 格底仓（每笔股数），否则空仓遇到第一次上涨卖出会因持仓不足失败/结束；
+- 仓位按总资金百分比：每格 10%，最多 3 格（单票上限 30%），初始先买 2 格底仓（20%），避免 1 格底仓卖出一次后无货可卖导致网格提前结束；
 - 初始基准价 = T 日收盘；区间 = 近 60 日高低点；每涨/跌幅度 = 0.5×ATR20 换算的两位小数百分比；
-- 每笔 5 万，最大持仓 3 格（3×每笔股数），最小底仓 0；
-- 每次触发后基准价更新为触发价；盘中越界、最大持仓/最小底仓、除权除息、触发失败均结束；
+- 最小底仓 0；每次触发后基准价更新为触发价；盘中越界、最大持仓/最小底仓、除权除息、触发失败均结束；
 - 20 个交易日只是人工复盘日，App 不会自动到期。
 """
 from __future__ import annotations
@@ -19,13 +18,29 @@ import sto_rule as R
 # ---------- 线路 1 参数（旧参数口径） ----------
 GRID_STEP_K = 0.5
 GRID_RANGE_N = 60
+GRID_MIN_HISTORY = 270           # 历史数据下限（需算 MA250 及其 20 日斜率、250 日涨跌）
 GRID_W_LO, GRID_W_HI = 4.0, 8.0
-GRID_POS_LO, GRID_POS_HI = 0.25, 0.75
+GRID_POS_LO, GRID_POS_HI = 0.30, 0.70
 GRID_MIN_ATR_PCT = 1.5
-GRID_PER = 50000.0
+GRID_MAX_ATR_PCT = 4.5
+GRID_MA_N = 250                  # 长期均线（年线）
+GRID_MA_SLOPE_N = 20             # 均线斜率回看天数
+GRID_MAX_MA_SLOPE = 0.01         # MA250 20 日斜率绝对值上限（1%）
+GRID_MAX_MA_DEV = 0.10           # 收盘价偏离 MA250 绝对值上限（10%）
+GRID_MAX_RET_250 = 0.20          # 近 250 日涨跌幅绝对值上限（20%）
+GRID_ADX_N = 14
+GRID_MAX_ADX = 25.0              # ADX 上限（趋势强度过滤）
+GRID_MAX_TREND_60 = 0.12         # 近 60 日涨跌幅绝对值上限
+GRID_CROSS_N = 20                # 穿越统计用均线
+GRID_CROSS_LOOK = 60             # 穿越统计回看天数
+GRID_MIN_MA20_CROSS = 4          # 近 60 日收盘穿越 MA20 次数下限
+GRID_MIN_NET_STEP_PCT = 0.50     # 单格净空间下限（策略层使用；筛选层先不卡）
+GRID_PER = 50000.0              # 回测内部名义每格金额（仅用于手数与回测折算，不对外展示）
 GRID_SLOTS = 3
-GRID_BUDGET = 150000.0          # 示例 50 万 × 30%
-GRID_MIN_AMT = 0.5e8            # 近 60 日日均成交额下限（元）
+GRID_INIT_SLOTS = 2             # 初始底仓 2 格（20%），留出卖出库存，避免 1 格卖出后即断货
+GRID_BUDGET = 500000.0          # 回测内部名义总资金（每格 10% = 5 万；最大 3 格 = 30%）
+GRID_MIN_AMT = 1.0e8            # 近 60 日日均成交额下限（元）
+GRID_POS_PCT = 0.10             # 每格仓位占总资金比例
 GRID_REVIEW_D = 20              # 仅人工复盘日，不是 App 截止日期
 SLIP_RATE = 0.0005              # 回测滑点估算：单边 0.05%（另设 1 分钱最小滑点）
 
@@ -72,8 +87,77 @@ def _max_dd(vals: list[float]) -> float:
     return dd
 
 
+def _ma20_crosses(bars: list[dict], i: int, n: int = 20, look: int = 60) -> int:
+    """近 look 日收盘价穿越 MA20 的次数（只用到 i 及以前的数据）。"""
+    if i + 1 < n:
+        return 0
+    start = max(n - 1, i - look + 1)
+    prev = None
+    cnt = 0
+    for k in range(start, i + 1):
+        ma = mean(x["close"] for x in bars[k - n + 1:k + 1])
+        side = 1 if bars[k]["close"] >= ma else -1
+        if prev is not None and side != prev:
+            cnt += 1
+        prev = side
+    return cnt
+
+
+def _adx_series(bars: list[dict], n: int = 14) -> list[float | None]:
+    """Wilder ADX(n) 序列；前 2n 根为 None。"""
+    out: list[float | None] = [None] * len(bars)
+    if len(bars) < 2 * n + 1:
+        return out
+    trs: list[float] = []
+    pdms: list[float] = []
+    ndms: list[float] = []
+    for k in range(1, len(bars)):
+        h, l, pc = bars[k]["high"], bars[k]["low"], bars[k - 1]["close"]
+        ph, pl = bars[k - 1]["high"], bars[k - 1]["low"]
+        trs.append(max(h - l, abs(h - pc), abs(l - pc)))
+        up, dn = h - ph, pl - l
+        pdms.append(up if (up > dn and up > 0) else 0.0)
+        ndms.append(dn if (dn > up and dn > 0) else 0.0)
+    atr = sum(trs[:n])
+    p = sum(pdms[:n])
+    m = sum(ndms[:n])
+    dxs: list[float] = []
+    adx = None
+    for day in range(n, len(bars)):
+        if day > n:
+            j = day - 1
+            atr = atr - atr / n + trs[j]
+            p = p - p / n + pdms[j]
+            m = m - m / n + ndms[j]
+        pdi = 100.0 * p / atr if atr else 0.0
+        mdi = 100.0 * m / atr if atr else 0.0
+        dx = 100.0 * abs(pdi - mdi) / (pdi + mdi) if (pdi + mdi) else 0.0
+        dxs.append(dx)
+        if len(dxs) == n:
+            adx = sum(dxs) / n
+            out[day] = adx
+        elif len(dxs) > n and adx is not None:
+            adx = (adx * (n - 1) + dx) / n
+            out[day] = adx
+    return out
+
+
 # ---------- 前置筛选（不通过就不计算网格参数） ----------
-def screen_grid_at(bars: list[dict], i: int, name: str = "", code: str = "") -> dict:
+def _grid_cost_pct(price: float, sh: int) -> float:
+    """按当前价估算一格往返成本（佣金 + 印花税 + 双边滑点）占本金比例。"""
+    if price <= 0 or sh <= 0:
+        return 0.0
+    buy_fill = _slip(price, "buy")
+    sell_fill = _slip(price, "sell")
+    buy_amt = buy_fill * sh
+    sell_amt = sell_fill * sh
+    fee = _comm(buy_amt, R.BASE_FEE) + _sell_fee(sell_amt, R.BASE_FEE)
+    slip = (buy_fill - sell_fill) * sh
+    return (fee + slip) / (price * sh) * 100.0
+
+
+def screen_grid_at(bars: list[dict], i: int, name: str = "", code: str = "",
+                   adx14: float | None = None) -> dict:
     gates: list[dict] = []
 
     def gate(label: str, ok: bool, text: str) -> bool:
@@ -84,47 +168,87 @@ def screen_grid_at(bars: list[dict], i: int, name: str = "", code: str = "") -> 
         return {"ok": False, "gates": [{"label": "历史数据", "ok": False, "text": "无行情数据"}],
                 "why": "无行情数据", "vals": None}
 
-    close = bars[i]["close"]
-    if i < R.REVIEW_MIN_IDX:
-        txt = f"历史不足（{i + 1} 个交易日，需 ≥ {R.REVIEW_MIN_IDX + 1}）"
+    if i + 1 < GRID_MIN_HISTORY:
+        txt = f"历史不足（{i + 1} 个交易日，需 ≥ {GRID_MIN_HISTORY}）"
         gate("历史数据", False, txt)
         return {"ok": False, "gates": gates, "why": txt, "vals": None}
 
     gate("历史数据", True, f"{i + 1} 个交易日")
+
+    close = bars[i]["close"]
     st = ("ST" in name.upper()) or name.startswith("退")
-    gate("基本面", not st, "ST / 退市风险" if st else "非 ST")
+    vol = float(bars[i].get("volume") or 0.0)
+    if st:
+        gate("风险标记", False, "ST / 退市风险")
+    elif vol <= 0:
+        gate("风险标记", False, "最新交易日无成交（停牌）")
+    else:
+        gate("风险标记", True, "非 ST · 正常交易")
+
+    # 长期横盘：250 日涨跌不大、价格贴近年线、年线本身走平
+    ma_now = mean(x["close"] for x in bars[i - GRID_MA_N + 1:i + 1])
+    prev_end = i - GRID_MA_SLOPE_N
+    ma_prev = mean(x["close"] for x in bars[prev_end - GRID_MA_N + 1:prev_end + 1])
+    c250 = bars[i - 250]["close"]
+    ret250 = close / c250 - 1.0 if c250 > 0 else 0.0
+    ma_dev = close / ma_now - 1.0 if ma_now > 0 else 0.0
+    ma_slope = ma_now / ma_prev - 1.0 if ma_prev > 0 else 0.0
+    gate("长期横盘",
+         abs(ret250) <= GRID_MAX_RET_250 and abs(ma_dev) <= GRID_MAX_MA_DEV
+         and abs(ma_slope) <= GRID_MAX_MA_SLOPE,
+         f"250日涨跌 {ret250 * 100:+.1f}% · 收/MA{GRID_MA_N} {ma_dev * 100:+.1f}% · "
+         f"{GRID_MA_SLOPE_N}日斜率 {ma_slope * 100:+.1f}%"
+         f"（需 |涨跌|≤{GRID_MAX_RET_250 * 100:g}%、|偏离|≤{GRID_MAX_MA_DEV * 100:g}%、"
+         f"|斜率|≤{GRID_MAX_MA_SLOPE * 100:g}%）")
+
+    # 震荡强度：ADX14 ≤ 25，且近 60 日涨跌幅绝对值 ≤ 12%
+    c60 = bars[i - 60]["close"] if i >= 60 else bars[0]["close"]
+    ret60 = close / c60 - 1.0 if c60 > 0 else 0.0
+    if adx14 is None:
+        adx14 = _adx_series(bars[:i + 1], GRID_ADX_N)[-1]
+    adx_txt = f"{adx14:.1f}" if adx14 is not None else "—"
+    gate("震荡强度", adx14 is not None and adx14 <= GRID_MAX_ADX and abs(ret60) <= GRID_MAX_TREND_60,
+         f"ADX{GRID_ADX_N} {adx_txt} · 60日 {ret60 * 100:+.1f}%"
+         f"（需 ADX≤{GRID_MAX_ADX:g}，|涨跌|≤{GRID_MAX_TREND_60 * 100:g}%）")
 
     a = R.atr_at(bars, i)
     atr_pct = a / close * 100.0 if close > 0 else 0.0
-    gate("波动", atr_pct >= GRID_MIN_ATR_PCT,
-         f"ATR20 {atr_pct:.1f}%（需 ≥ {GRID_MIN_ATR_PCT:g}%）")
+    gate("波动适中", GRID_MIN_ATR_PCT <= atr_pct <= GRID_MAX_ATR_PCT,
+         f"ATR20 {atr_pct:.1f}%（需 {GRID_MIN_ATR_PCT:g}–{GRID_MAX_ATR_PCT:g}%）")
 
     seg = bars[i - GRID_RANGE_N + 1:i + 1]
     low60 = min(x["low"] for x in seg)
     high60 = max(x["high"] for x in seg)
     width = high60 - low60
     w_atr = width / a if a > 0 else 0.0
-    gate("区间宽度", GRID_W_LO <= w_atr <= GRID_W_HI,
-         f"{w_atr:.1f}×ATR（合格区 {GRID_W_LO:g}–{GRID_W_HI:g}）")
-
     pos = (close - low60) / width if width > 0 else 0.5
-    gate("位置", GRID_POS_LO <= pos <= GRID_POS_HI,
-         f"区间位置 {pos * 100:.0f}%（中段 25–75%）")
+    gate("区间结构", GRID_W_LO <= w_atr <= GRID_W_HI and GRID_POS_LO <= pos <= GRID_POS_HI,
+         f"{w_atr:.1f}×ATR · 位置 {pos * 100:.0f}%（宽度 {GRID_W_LO:g}–{GRID_W_HI:g}×ATR，"
+         f"位置 {GRID_POS_LO * 100:g}–{GRID_POS_HI * 100:g}%）")
+
+    crosses = _ma20_crosses(bars, i, GRID_CROSS_N, GRID_CROSS_LOOK)
+    gate("来回穿越", crosses >= GRID_MIN_MA20_CROSS,
+         f"近60日穿越MA{GRID_CROSS_N} {crosses} 次（需 ≥{GRID_MIN_MA20_CROSS} 次）")
 
     amt60 = _amt60(bars, i, code)
-    gate("活跃度", amt60 >= GRID_MIN_AMT,
-         f"近 60 日日均成交额 {amt60 / 1e8:.2f} 亿（需 ≥ {GRID_MIN_AMT / 1e8:g} 亿）")
+    gate("流动性", amt60 >= GRID_MIN_AMT,
+         f"近60日日均成交额 {amt60 / 1e8:.1f} 亿（需 ≥ {GRID_MIN_AMT / 1e8:g} 亿）")
 
+    # 单格空间属于策略层，筛选阶段只计算进 vals，不参与通过与否
     sh = _shares(GRID_PER, close, code)
-    gate("手数", sh > 0,
-         f"每笔 {sh:,} 股 ≈ {sh * close:,.0f} 元" if sh > 0
-         else "每笔 5 万不足一手")
+    step = R.round2(GRID_STEP_K * a)
+    step_pct = round(step / close * 100.0, 2) if close > 0 else 0.0
+    cost_pct = _grid_cost_pct(close, sh)
+    net_step_pct = step_pct - cost_pct
 
     ok = all(g["ok"] for g in gates)
     why = "" if ok else next(g["text"] for g in gates if not g["ok"])
     vals = {
         "atr": a, "atr_pct": atr_pct, "low60": low60, "high60": high60,
         "width": width, "w_atr": w_atr, "pos": pos, "amt60": amt60, "shares": sh,
+        "ret60": ret60, "ret250": ret250, "ma250": ma_now, "ma250_slope": ma_slope,
+        "ma_dev": ma_dev, "crosses": crosses, "adx14": adx14,
+        "step_pct": step_pct, "cost_pct": cost_pct, "net_step_pct": net_step_pct,
     }
     return {"ok": ok, "gates": gates, "why": why, "vals": vals}
 
@@ -159,6 +283,8 @@ def build_pack_grid(bars: list[dict], name: str = "", code: str = "") -> dict:
     up_px = R.round2(close * (1.0 + step_pct / 100.0))
     sh = int(vals["shares"])
     max_shares = sh * GRID_SLOTS
+    lot_shares = R.STAR_LOT if code.startswith("688") else R.LOT
+    min_capital = lot_shares * close / GRID_POS_PCT if close > 0 else 0.0
     review_date, _ = R.add_trading_days(pk["date"], GRID_REVIEW_D)
     pk.update({
         "atr": a, "atr_pct": vals["atr_pct"], "lo": lo, "hi": hi,
@@ -166,7 +292,11 @@ def build_pack_grid(bars: list[dict], name: str = "", code: str = "") -> dict:
         "step": step, "step_pct": step_pct, "base": close,
         "down_px": down_px, "up_px": up_px,
         "shares": sh, "amount": R.round2(sh * close),
-        "init_shares": sh, "init_amount": R.round2(sh * close),
+        "pos_pct": GRID_POS_PCT * 100.0, "max_pos_pct": GRID_POS_PCT * 100.0 * GRID_SLOTS,
+        "lot_shares": lot_shares, "min_capital": round(min_capital, 2),
+        "per_amount": GRID_PER, "init_slots": GRID_INIT_SLOTS,
+        "init_pct": GRID_POS_PCT * 100.0 * GRID_INIT_SLOTS,
+        "init_shares": sh * GRID_INIT_SLOTS, "init_amount": R.round2(sh * GRID_INIT_SLOTS * close),
         "max_lots": GRID_SLOTS, "max_shares": max_shares, "min_shares": 0,
         "review_days": GRID_REVIEW_D, "review_date": review_date,
         "budget": GRID_BUDGET,
@@ -305,12 +435,14 @@ def review_grid(bars: list[dict], name: str = "", code: str = "",
                 fee: float = R.BASE_FEE, budget: float = GRID_BUDGET) -> dict:
     """从 2023-01-03 起按筛选后的网格周期滚动回测（日线保守估算）。
 
-    规则：只有 pre-screen 通过的 T 日收盘才建网格并先买 1 格底仓；
+    规则：只有 pre-screen 通过的 T 日收盘才建网格并先买 2 格底仓（20%），
+    最多 3 格（30%）；净值以总资金为基准（每格 10%）。
     之后按 App 底座运行：盘中触及区间外/最大持仓/最小底仓/除权/触发失败即结束；
     结束不自动卖，回测按次日开盘人工清仓（含滑点与费用）；空仓后再等下一次筛选通过。
     20 交易日只作人工复盘，不做强制清仓。
     """
     n = len(bars)
+    adx_ser = _adx_series(bars, GRID_ADX_N)
     start = R.REVIEW_MIN_IDX
     while start < n and bars[start]["date"] < R.REVIEW_START:
         start += 1
@@ -403,24 +535,30 @@ def review_grid(bars: list[dict], name: str = "", code: str = "",
                         idle_cash = grid["cash"]
                         grid = None
 
-        # 空仓：只有当天筛选全部通过才建新网格，且先买 1 格底仓
+        # 空仓：只有当天筛选全部通过才建新网格，且先买 2 格底仓（20%）
         if grid is None and not ended_today and j < n - 1:
-            scr = screen_grid_at(bars, j, name, code)
+            scr = screen_grid_at(bars, j, name, code, adx14=adx_ser[j])
             if scr["ok"]:
                 vals = scr["vals"]
                 sh = int(vals["shares"])
                 close = b["close"]
                 if sh > 0:
                     buy_px = _slip(close, "buy")
-                    amount = buy_px * sh
+                    init_sh = sh * GRID_INIT_SLOTS
+                    amount = buy_px * init_sh
                     f = _comm(amount, fee)
                     if idle_cash + 1e-6 >= amount + f:
                         idle_cash -= amount + f
                         record_order(b["date"], "B", "setup", amount, f)
+                        per_lot_cost = (amount + f) / GRID_INIT_SLOTS
+                        init_lots = [
+                            {"sh": sh, "cost": per_lot_cost, "bj": j,
+                             "buy_d": b["date"], "buy_px": buy_px}
+                            for _ in range(GRID_INIT_SLOTS)
+                        ]
                         grid = {
                             "cash": idle_cash,
-                            "lots": [{"sh": sh, "cost": amount + f, "bj": j,
-                                      "buy_d": b["date"], "buy_px": buy_px}],
+                            "lots": init_lots,
                             "base": close,
                             "lo": R.round2(vals["low60"]),
                             "hi": R.round2(vals["high60"]),
@@ -458,7 +596,7 @@ def review_grid(bars: list[dict], name: str = "", code: str = "",
         "bench": bench,
         "px": px,
         "trades": [{"d": t["d"], "ret": round(t["ret"], 4)} for t in trades],
-        "orders": [{"d": o["d"], "f": round(o["fee"], 2)} for o in orders],
+        "orders": [{"d": o["d"], "side": o["side"], "amt": round(o["amt"], 2), "f": round(o["fee"], 2)} for o in orders],
     }
     return {
         "n_pairs": len(trades),
