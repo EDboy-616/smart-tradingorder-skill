@@ -774,15 +774,40 @@ def _backtest_panel(pk: dict, rv: dict) -> tuple[str, dict | None]:
         f'aria-pressed="{"true" if k == default_key else "false"}">{_esc(info["label"])}</button>'
         for k, info in views.items()
     )
+    tabs += '<button type="button" data-k="custom" class="custom-tab" hidden aria-pressed="false">自定义</button>'
     view_html = ''.join(
         f'<div class="chart-view" data-k="{_esc(k)}"{" hidden" if k != default_key else ""}>{info["svg"]}</div>'
         for k, info in views.items()
     )
+    view_html += '<div class="chart-view" data-k="custom" hidden></div>'
     default_v = views[default_key]["view"]
+    # 原始全量序列：供前端点击图表后滚轮缩放 / 拖动平移时，按可视窗口即时重算图线与指标
+    raw_dates = [str(d) for d in daily["dates"]]
+    strat_raw = [float(v) for v in daily["strat"]]
+    strat_base = strat_raw[0] or 1.0
+    raw_net = [round(v / strat_base * 100.0, 6) for v in strat_raw]
+    bench_raw = [float(v) for v in (daily.get("bench") or [])]
+    if len(bench_raw) == len(raw_dates) and bench_raw and bench_raw[0] > 0:
+        b_base = bench_raw[0]
+        raw_hold = [round(v / b_base * 100.0, 6) for v in bench_raw]
+    else:
+        raw_hold = []
+    raw = {
+        "dates": raw_dates,
+        "net": raw_net,
+        "hold": raw_hold,
+        "px": [round(float(v), 4) for v in daily["px"]],
+        "trades": [{"d": str(t.get("d", "")), "ret": round(float(t.get("ret") or 0.0), 4)}
+                   for t in (daily.get("trades") or [])],
+        "orders": [{"d": str(o.get("d", "")), "side": str(o.get("side", "")),
+                    "amt": round(float(o.get("amt") or 0.0), 2)}
+                   for o in (daily.get("orders") or [])],
+    }
     cdata = {
         "default": default_key,
         "maxFee": round(max_fee, 2),
         "views": {k: info["view"] for k, info in views.items()},
+        "raw": raw,
     }
     html = (
         '<div class="panel rv anim-only">'
@@ -794,6 +819,7 @@ def _backtest_panel(pk: dict, rv: dict) -> tuple[str, dict | None]:
         '<span><i class="lg-hold"></i>持有对照（起点买入一直持有）</span>'
         f'<span><i style="background:#9aa1ab"></i>{_esc(pk.get("name", ""))}收盘价（右轴）</span>'
         '<span style="font-size:12px;color:var(--ink3)">净值 100 以上红 · 以下绿</span>'
+        '<span class="zoom-hint" id="zoomHint">点图后滚轮缩放 · 拖动平移</span>'
         '</div>'
         f'<div class="hold-note" id="holdNote">{_esc(default_v.get("hold_note", ""))}</div>'
         f'<div class="chart-wrap">{view_html}<div class="cross-v"></div></div>'
