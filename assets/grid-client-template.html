@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}}</title>
+<style>
+:root{
+  --bg:#eae7df; --paper:#fcfbf7; --ink:#141614; --muted:#6f7069; --faint:#a9a9a0;
+  --hair:#ddd9cd; --red:#cf2f25; --blue:#2f6f9f;
+  --sans:"Helvetica Neue",Helvetica,Arial,"PingFang SC","Microsoft YaHei",sans-serif;
+  --num:"Helvetica Neue",Helvetica,Arial,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.6;-webkit-font-smoothing:antialiased}
+.page{max-width:780px;margin:26px auto;background:var(--paper);border:1px solid var(--ink)}
+.top{display:flex;justify-content:space-between;align-items:center;padding:12px 32px;border-bottom:1px solid var(--ink);font-size:12px;color:var(--muted);letter-spacing:.04em}
+.top b{color:var(--ink);letter-spacing:.1em}
+.body{padding:26px 32px 22px}
+.head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.cardtag{display:inline-block;font-size:13px;font-weight:700;color:var(--paper);background:var(--ink);padding:3px 12px;margin-bottom:10px;letter-spacing:.08em}
+.name{font-size:46px;font-weight:800;line-height:1.02;letter-spacing:-.02em}
+.name span{font-family:var(--num);font-size:.44em;color:var(--muted);font-weight:600;margin-left:8px;vertical-align:.16em}
+.sub{font-size:13px;color:var(--muted);margin-top:7px}
+.px{font-size:40px;font-weight:800;line-height:1;font-family:var(--num);letter-spacing:-.02em}
+.up{color:var(--red);font-family:var(--num);font-weight:700}
+.dn{color:#1c7a4a;font-family:var(--num);font-weight:700}
+.flat{color:var(--muted);font-family:var(--num);font-weight:700}
+.lead{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:24px 0 0;font-size:17px;font-weight:800;letter-spacing:.02em;border-bottom:2px solid var(--ink);padding-bottom:6px}
+.lead em{font-style:normal;font-size:12px;font-weight:400;color:var(--muted);letter-spacing:0}
+.nums{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:12px}
+.num{border:1px solid var(--ink);padding:12px 14px 10px;min-height:108px;display:flex;flex-direction:column;justify-content:space-between}
+.num.hero{background:var(--ink);color:var(--paper)}
+.num .k{font-size:13.5px;color:var(--muted)}
+.num.hero .k,.num.hero .s,.num.hero .v small{color:#cfcfc6}
+.num .k b{color:var(--ink);font-weight:700;margin-right:4px}
+.num.hero .k b{color:var(--paper)}
+.num .v{font-family:var(--num);font-size:34px;font-weight:800;line-height:1.05;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.num .v small{font-family:var(--sans);font-size:13px;font-weight:700;color:var(--muted);margin-left:3px}
+.num .s{font-size:12px;color:var(--muted);line-height:1.5}
+.num.wide{grid-column:1/3}
+.ol{margin:10px 0 0;padding:0;list-style:none;counter-reset:st}
+.ol li{counter-increment:st;position:relative;padding:8px 0 8px 40px;font-size:15.5px;border-bottom:1px solid var(--hair)}
+.ol li:last-child{border-bottom:0}
+.ol li:before{content:counter(st);position:absolute;left:0;top:9px;width:25px;height:25px;border:1px solid var(--ink);font-family:var(--num);font-size:13.5px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.ol li b{font-weight:700}
+.ol li i{font-style:normal;color:var(--muted);font-size:13.5px}
+.todo{margin-top:12px;border:1px solid var(--hair);background:#f6f3ea;padding:10px 14px;font-size:15px}
+.todo div{padding:3px 0;line-height:1.6}
+.todo b{font-weight:700}
+.todo span{color:var(--muted);font-size:13px;margin-left:6px}
+.nogo{padding:16px 0 6px;font-size:22px;font-weight:800}
+.nogo small{display:block;font-family:var(--sans);font-size:14px;font-weight:400;color:var(--muted);margin-top:4px}
+.warn{margin-top:22px;font-size:12px;color:var(--muted);line-height:1.75;border-top:1px solid var(--hair);padding-top:10px}
+.warn b{color:var(--ink)}
+@media(max-width:640px){
+  .page{margin:0;border-left:0;border-right:0}
+  .top{padding:10px 18px}
+  .body{padding:20px 18px 16px}
+  .name{font-size:36px}
+  .nums{grid-template-columns:1fr}
+  .num.wide{grid-column:auto}
+  .num .v{font-size:30px}
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="top"><span><b>SMART TRADING ORDER</b> · 客户参数卡 · 网格交易</span><span>{{DATE}}</span></div>
+  <div class="body">
+    <div class="head">
+      <div>
+        <div class="cardtag">网格交易 · 先买 1 格底仓</div>
+        <div class="name">{{NAME}}<span>{{CODE}}</span></div>
+        <div class="sub">收盘价 {{PX}} · <span class="{{CHG_CLASS}}">{{CHG_TEXT}}</span></div>
+      </div>
+    </div>
+{{MAIN}}
+  </div>
+</div>
+</body>
+</html>

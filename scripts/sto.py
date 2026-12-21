@@ -1,15 +1,17 @@
-"""智能交易推荐单 · 命令行入口（线 2 一次性条件单：低吸买卡 + 保护卖卡）。
+"""智能交易推荐单 · 命令行入口。
 
-每只票输出 2 张单文件 HTML：
-  投顾底稿 1 张（双卡合订：顶部切换 ① 低吸买卡 / ② 保护卖卡，每张 01–05）
-  + 客户参数卡 1 张（合并两卡：① 低吸买·空仓用；② 保护卖·已持仓用）。
+线路 2（默认，一次性条件单）：低吸买卡 + 保护卖卡，输出双卡合订底稿 + 客户版。
+线路 1（--line 1，网格交易）：先前置筛选，通过才计算网格参数，输出网格投顾版 + 网格客户版
+（含收益曲线、回测结果、手续费）。
 
 用法：
   python sto.py 600519
   python sto.py 贵州茅台 --out-dir output
   python sto.py 600519 --json
+  python sto.py 000858 --line 1
+  python sto.py 000858 --line 1 --json
 
-流程：解析代码/名称 -> 拉日线（不复权）-> 两张卡（A 低吸买 / C 保护卖）+ 策略回测（本票）-> 填 v5 双卡合订模板与客户版模板 -> 写 2 张 HTML。
+流程：解析代码/名称 -> 拉日线（不复权）-> 策略卡 + 回测 -> 填模板 -> 写 2 张 HTML。
 同一交易日、同一只票重复运行，输出文件逐字节一致。
 """
 from __future__ import annotations
@@ -24,6 +26,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import sto_fetch  # noqa: E402
+import sto_grid as G  # noqa: E402
+import sto_grid_render as GR  # noqa: E402
 import sto_modes as M  # noqa: E402
 import sto_render  # noqa: E402
 
@@ -112,6 +116,58 @@ def run(query: str, out_dir: str, history_start: str = sto_fetch.HISTORY_START) 
     }
 
 
+# =============== 线路 1：网格交易（前置筛选 -> 参数 -> 回测 -> HTML） ===============
+
+def run_grid(query: str, out_dir: str, history_start: str = sto_fetch.HISTORY_START) -> dict:
+    info = sto_fetch.resolve(query)
+    symbol, code, name = info["symbol"], info["code"], info["name"]
+    bars = sto_fetch.fetch_daily(symbol, start=history_start, fq="")
+    pk = G.build_pack_grid(bars, name, code)
+    rv = G.review_grid(bars, name, code) if pk.get("ok") else None
+
+    out_dir_path = Path(out_dir)
+    out_dir_path.mkdir(parents=True, exist_ok=True)
+    stem = f"{pk['date']}_{_safe_name(name)}_{code}"
+
+    html = GR.render_grid_page(pk, rv)
+    _assert_offline(html)
+    apath = out_dir_path / f"{stem}_网格投顾版.html"
+    adata = html.encode("utf-8")
+    apath.write_bytes(adata)
+
+    chtml = GR.render_grid_client(pk)
+    _assert_offline(chtml)
+    cpath = out_dir_path / f"{stem}_网格客户版.html"
+    cdata = chtml.encode("utf-8")
+    cpath.write_bytes(cdata)
+
+    res = {
+        "ok": True, "line": 1, "name": name, "code": code, "symbol": symbol,
+        "board": pk.get("board", ""), "date": pk["date"], "close": pk["close"],
+        "chg_pct": pk.get("chg_pct", 0.0),
+        "screen": {"ok": pk.get("ok"), "why": pk.get("why", ""), "gates": pk.get("gates", [])},
+        "out": {
+            "adviser": {"path": str(apath), "sha256": hashlib.sha256(adata).hexdigest()},
+            "client": {"path": str(cpath), "sha256": hashlib.sha256(cdata).hexdigest()},
+        },
+    }
+    if pk.get("ok"):
+        res["params"] = {
+            k: pk.get(k) for k in (
+                "base", "lo", "hi", "step", "step_pct", "shares", "amount",
+                "init_shares", "init_amount", "max_lots", "max_shares", "min_shares",
+                "review_days", "review_date", "budget",
+            )
+        }
+    if rv:
+        res["review"] = {
+            k: rv.get(k) for k in (
+                "n_pairs", "n_buys", "n_sells", "win_rate", "avg_ret",
+                "total_ret", "max_dd", "fees_total", "orders_count", "cycles", "term_reasons",
+            )
+        }
+    return res
+
 
 # =============== 组合池（低吸池：一次跑 N 只票，出一张状态总表） ===============
 
@@ -144,11 +200,12 @@ def run_pool(queries: list[str], out_dir: str = "output") -> dict:
     return {"ok": True, "n": len(queries), "ok_n": ok_n, "path": str(out_path)}
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="智能交易推荐单：输出 2 张 HTML（投顾双卡合订底稿 + 客户参数卡）")
+    parser = argparse.ArgumentParser(description="智能交易推荐单：线路 2 双卡合订 / 线路 1 网格交易，各输出 2 张 HTML")
     parser.add_argument("query", help="股票代码（600519 / sh600519）或名称（贵州茅台）")
     parser.add_argument("--out-dir", default="output", help="输出目录，默认 ./output")
     parser.add_argument("--json", action="store_true", help="只输出 JSON 摘要")
-    parser.add_argument("--pool", action="store_true", help="把输入当作逗号分隔的多只票，输出组合池状态表")
+    parser.add_argument("--pool", action="store_true", help="把输入当作逗号分隔的多只票，输出组合池状态表（线路 2）")
+    parser.add_argument("--line", default="2", choices=["1", "2"], help="1=网格交易，2=双卡合订（默认 2）")
     args = parser.parse_args(argv)
 
     if getattr(args, "pool", False):
@@ -158,6 +215,36 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:
             print(f"[失败] {exc}")
             return 2
+        return 0
+
+    if args.line == "1":
+        try:
+            rg = run_grid(args.query, args.out_dir)
+        except (sto_fetch.FetchError, RuntimeError) as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False) if args.json else f"[失败] {exc}")
+            return 2
+        if args.json:
+            print(json.dumps(rg, ensure_ascii=False, indent=2))
+            return 0
+        print(f"{rg['name']} {rg['code']} · {rg['date']} 收盘 {rg['close']:.2f}")
+        sc = rg["screen"]
+        gates = sc.get("gates") or []
+        ok_n = sum(1 for g in gates if g.get("ok"))
+        if sc.get("ok"):
+            print(f"  [前置筛选] {ok_n}/{len(gates)} 通过 → 进入网格参数计算")
+            p = rg["params"]
+            print(f"    基准 {p['base']:.2f} · 区间 {p['lo']:.2f}–{p['hi']:.2f} · 每涨跌 {p['step_pct']:.2f}%（0.5×ATR={p['step']:.2f} 元）· "
+                  f"{p['shares']:,} 股/笔（约 {p['amount']:,.0f} 元）· 最大 {p['max_shares']:,} 股 · 复盘 {p['review_date']}")
+            r = rg["review"]
+            wr = f"{r['win_rate'] * 100:.1f}%" if r.get("win_rate") is not None else "—"
+            av = f"{r['avg_ret'] * 100:+.2f}%" if r.get("avg_ret") is not None else "—"
+            print(f"    回测：{r['cycles']} 轮 / {r['n_pairs']} 对 / 配对胜率 {wr} / 平均每对 {av} / "
+                  f"总收益 {r['total_ret'] * 100:+.2f}% / 最大回撤 {r['max_dd'] * 100:.1f}% / "
+                  f"手续费 {r['fees_total']:,.0f} 元（{r['orders_count']} 笔）")
+        else:
+            print(f"  [前置筛选] {ok_n}/{len(gates)} 通过 → 不进入网格参数计算 · {sc.get('why', '')}")
+        print(f"  输出（网格投顾版）：{rg['out']['adviser']['path']}  (sha256 {rg['out']['adviser']['sha256'][:16]}…)")
+        print(f"  输出（网格客户版）：{rg['out']['client']['path']}  (sha256 {rg['out']['client']['sha256'][:16]}…)")
         return 0
 
     try:
