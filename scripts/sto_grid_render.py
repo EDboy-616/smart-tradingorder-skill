@@ -1,4 +1,4 @@
-"""线路 1 网格交易 HTML 渲染：投顾版参数包（暖纸底/标注/动效）+ 客户参数卡（总资金百分比口径）。"""
+"""线路 1 网格交易 HTML 渲染：单张网格交易参数包（暖纸底/标注/动效）。"""
 from __future__ import annotations
 
 import html as _html
@@ -9,7 +9,6 @@ from pathlib import Path
 import sto_rule as R
 
 TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "assets" / "grid-template.html"
-CLIENT_TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "assets" / "grid-client-template.html"
 
 
 def _esc(s: str) -> str:
@@ -568,93 +567,3 @@ def render_grid_page(pk: dict, rv: dict | None = None) -> str:
         hero = _hero(pk)
     body, _ = _body(pk, rv)
     return tpl.replace("{{TITLE}}", _esc(title)).replace("{{BODY}}", hero + "\n" + body)
-
-
-# =============== 客户参数卡（总资金百分比口径） ===============
-
-def _client_body(pk: dict) -> str:
-    if not pk.get("ok"):
-        why = str(pk.get("why") or "未满足筛选条件")
-        return (
-            '<div class="nogo">本期不做网格<small>'
-            f'{_esc(why)}；不生成网格参数。</small></div>'
-            '<div class="warn"><b>说明：</b>只有 4 条初筛硬门槛与策略层单格空间都通过的股票，才会生成本页的网格参数。</div>'
-        )
-    base = float(pk["base"])
-    lo, hi = float(pk["lo"]), float(pk["hi"])
-    step_pct = float(pk["step_pct"])
-    step = float(pk["step"])
-    pos_pct = float(pk.get("pos_pct") or 10.0)
-    init_pct = float(pk.get("init_pct") or 20.0)
-    max_pos_pct = float(pk.get("max_pos_pct") or 30.0)
-    init_slots = int(pk.get("init_slots") or 2)
-    max_lots = int(pk.get("max_lots") or 3)
-    lot_shares = int(pk.get("lot_shares") or 100)
-    min_cap = float(pk.get("min_capital") or 0.0)
-    min_cap_txt = (
-        f'买满 1 手（{lot_shares} 股）所需总资金约 {min_cap / 10000:.1f} 万'
-        if min_cap > 0 else '按账户总资金折算股数'
-    )
-    nums = (
-        '<div class="nums">'
-        f'<div class="num hero"><div class="k"><b>初始基准价</b></div>'
-        f'<div class="v">{base:.2f}</div><div class="s">T 日收盘价</div></div>'
-        f'<div class="num"><div class="k"><b>价格区间</b></div>'
-        f'<div class="v" style="font-size:28px">{lo:.2f} – {hi:.2f}</div>'
-        '<div class="s">近 60 日高低点</div></div>'
-        f'<div class="num"><div class="k"><b>每上涨卖出 / 每下跌买入</b></div>'
-        f'<div class="v">{step_pct:.2f}<small>%</small></div>'
-        f'<div class="s">0.5×ATR20 = {step:.2f} 元</div></div>'
-        f'<div class="num"><div class="k"><b>每笔仓位</b></div>'
-        f'<div class="v">{pos_pct:g}<small>% 总资金</small></div>'
-        f'<div class="s">1 格 · 股数 = 总资金 × {pos_pct:g}% ÷ 基准价，取整到 1 手；{min_cap_txt}</div></div>'
-        f'<div class="num wide"><div class="k"><b>初始底仓 / 最大持仓</b></div>'
-        f'<div class="v">{init_pct:g}% / {max_pos_pct:g}%</div>'
-        f'<div class="s">先买 {init_slots} 格底仓（总资金 {init_pct:g}%），最多 {max_lots} 格（{max_pos_pct:g}%）；最小底仓填 0</div></div>'
-        f'<div class="num wide"><div class="k"><b>复盘日</b></div>'
-        f'<div class="v" style="font-size:28px">{_esc(pk["review_date"])}</div>'
-        f'<div class="s">人工复核 · App 不会自动到期</div></div>'
-        '</div>'
-    )
-    steps = (
-        '<div class="lead">App 里这样做<em>智富通 · 智能交易</em></div>'
-        '<ol class="ol">'
-        f'<li><b>先买 {init_slots} 格底仓（总资金 {init_pct:g}%）：</b>每格股数 = 总资金 × {pos_pct:g}% ÷ 基准价，向下取整到 1 手（{lot_shares} 股）；'
-        f'先买 {init_slots} 格 = {init_slots} × 每格股数。{min_cap_txt}。</li>'
-        f'<li><b>交易 → 智能交易 → 网格交易：</b>基准价、区间、步长照上面填；每笔仓位 {pos_pct:g}%（1 格）、最大 {max_lots} 格（{max_pos_pct:g}%）、最小底仓 0；'
-        '委托选<b>限价</b>，买入价“即时卖一价”、卖出价“即时买一价”；触发失败立即结束<b>打开</b>。</li>'
-        f'<li><b>复盘日 {pk["review_date"]} 复核：</b>App 不会自动到期。</li>'
-        '</ol>'
-        '<div class="todo">'
-        f'<div><b>盘中越界：</b>跌破 {lo:.2f} 或涨破 {hi:.2f}，网格立即结束。<span>不会自动卖持仓</span></div>'
-        f'<div><b>持仓触线：</b>已持 {max_lots} 格（{max_pos_pct:g}%）后再买，或持仓不足 1 格再卖，网格立即结束。</div>'
-        '<div><b>其他：</b>除权除息、触发委托失败（开关已打开）也会结束；结束后请自行处理持仓。</div>'
-        '</div>'
-        '<div class="warn"><b>提醒：</b>网格适合震荡区间，不适合单边趋势。历史回测与费率见投顾版；'
-        '触发不等于成交，不承诺收益。</div>'
-    )
-    return nums + steps
-
-
-def render_grid_client(pk: dict) -> str:
-    tpl = CLIENT_TEMPLATE_PATH.read_text(encoding="utf-8")
-    title = f'{pk.get("name", "")} {pk.get("code", "")} · 网格交易客户参数卡'
-    v = float(pk.get("chg_pct", 0.0) or 0.0)
-    cls = "up" if v > 0 else ("dn" if v < 0 else "flat")
-    sign = "+" if v > 0 else ("−" if v < 0 else "")
-    txt = f"{sign}{abs(v):.2f}%"
-    if pk.get("ok"):
-        cardtag = f'网格交易 · 先买 {int(pk.get("init_slots") or 2)} 格底仓'
-    else:
-        cardtag = "网格交易 · 本期不做"
-    return (
-        tpl.replace("{{TITLE}}", _esc(title))
-        .replace("{{DATE}}", _esc(pk.get("date", "")))
-        .replace("{{NAME}}", _esc(pk.get("name", "")))
-        .replace("{{CODE}}", _esc(pk.get("code", "")))
-        .replace("{{PX}}", f'{float(pk.get("close", 0.0)):.2f}')
-        .replace("{{CHG_CLASS}}", cls)
-        .replace("{{CHG_TEXT}}", txt)
-        .replace("{{CARDTAG}}", _esc(cardtag))
-        .replace("{{MAIN}}", _client_body(pk))
-    )

@@ -1,7 +1,7 @@
 """智能交易推荐单 · 命令行入口。
 
 线路 2（默认，一次性条件单）：低吸买卡 + 保护卖卡，输出双卡合订底稿 + 客户版。
-线路 1（--line 1，网格交易）：先过 4 条初筛硬门槛，通过才计算网格参数，输出网格投顾版 + 网格客户版
+线路 1（--line 1，网格交易）：先过 4 条初筛硬门槛，通过才计算网格参数，输出单张网格交易参数包
 （含收益曲线、回测结果、手续费）。
 
 用法：
@@ -11,7 +11,7 @@
   python sto.py 000858 --line 1
   python sto.py 000858 --line 1 --json
 
-流程：解析代码/名称 -> 拉日线（不复权）-> 策略卡 + 回测 -> 填模板 -> 写 2 张 HTML。
+流程：解析代码/名称 -> 拉日线（不复权）-> 策略卡 + 回测 -> 填模板 -> 写 HTML（线路2 写 2 张；线路1 只写 1 张网格交易参数包）。
 同一交易日、同一只票重复运行，输出文件逐字节一致。
 """
 from __future__ import annotations
@@ -134,15 +134,9 @@ def run_grid(query: str, out_dir: str, history_start: str = sto_fetch.HISTORY_ST
 
     html = GR.render_grid_page(pk, rv)
     _assert_offline(html)
-    apath = out_dir_path / f"{stem}_网格投顾版.html"
+    apath = out_dir_path / f"{stem}_网格参数包.html"
     adata = html.encode("utf-8")
     apath.write_bytes(adata)
-
-    chtml = GR.render_grid_client(pk)
-    _assert_offline(chtml)
-    cpath = out_dir_path / f"{stem}_网格客户版.html"
-    cdata = chtml.encode("utf-8")
-    cpath.write_bytes(cdata)
 
     res = {
         "ok": True, "line": 1, "name": name, "code": code, "symbol": symbol,
@@ -153,8 +147,7 @@ def run_grid(query: str, out_dir: str, history_start: str = sto_fetch.HISTORY_ST
                    "why": "" if (pk.get("ok") or pk.get("stage") == "strategy") else pk.get("why", ""),
                    "gates": pk.get("gates", [])},
         "out": {
-            "adviser": {"path": str(apath), "sha256": hashlib.sha256(adata).hexdigest()},
-            "client": {"path": str(cpath), "sha256": hashlib.sha256(cdata).hexdigest()},
+            "pack": {"path": str(apath), "sha256": hashlib.sha256(adata).hexdigest()},
         },
     }
     if pk.get("ok"):
@@ -208,7 +201,7 @@ def run_pool(queries: list[str], out_dir: str = "output") -> dict:
     return {"ok": True, "n": len(queries), "ok_n": ok_n, "path": str(out_path)}
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="智能交易推荐单：线路 2 双卡合订 / 线路 1 网格交易，各输出 2 张 HTML")
+    parser = argparse.ArgumentParser(description="智能交易推荐单：线路 2 双卡合订（2 张 HTML）/ 线路 1 网格交易（单张网格参数包）")
     parser.add_argument("query", help="股票代码（600519 / sh600519）或名称（贵州茅台）")
     parser.add_argument("--out-dir", default="output", help="输出目录，默认 ./output")
     parser.add_argument("--json", action="store_true", help="只输出 JSON 摘要")
@@ -255,8 +248,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  [初筛] {ok_n}/{len(gates)} 通过 → [策略层] 不生成网格参数 · {rg.get('why', '')}")
         else:
             print(f"  [初筛] {ok_n}/{len(gates)} 通过 → 不进入网格参数计算 · {sc.get('why', '')}")
-        print(f"  输出（网格投顾版）：{rg['out']['adviser']['path']}  (sha256 {rg['out']['adviser']['sha256'][:16]}…)")
-        print(f"  输出（网格客户版）：{rg['out']['client']['path']}  (sha256 {rg['out']['client']['sha256'][:16]}…)")
+        print(f"  输出（网格参数包）：{rg['out']['pack']['path']}  (sha256 {rg['out']['pack']['sha256'][:16]}…)")
         return 0
 
     try:
