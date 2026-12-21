@@ -148,7 +148,10 @@ def run_grid(query: str, out_dir: str, history_start: str = sto_fetch.HISTORY_ST
         "ok": True, "line": 1, "name": name, "code": code, "symbol": symbol,
         "board": pk.get("board", ""), "date": pk["date"], "close": pk["close"],
         "chg_pct": pk.get("chg_pct", 0.0),
-        "screen": {"ok": pk.get("ok"), "why": pk.get("why", ""), "gates": pk.get("gates", [])},
+        "stage": pk.get("stage", ""), "why": pk.get("why", ""),
+        "screen": {"ok": pk.get("ok") or pk.get("stage") == "strategy",
+                   "why": "" if (pk.get("ok") or pk.get("stage") == "strategy") else pk.get("why", ""),
+                   "gates": pk.get("gates", [])},
         "out": {
             "adviser": {"path": str(apath), "sha256": hashlib.sha256(adata).hexdigest()},
             "client": {"path": str(cpath), "sha256": hashlib.sha256(cdata).hexdigest()},
@@ -157,7 +160,9 @@ def run_grid(query: str, out_dir: str, history_start: str = sto_fetch.HISTORY_ST
     if pk.get("ok"):
         res["params"] = {
             k: pk.get(k) for k in (
-                "base", "lo", "hi", "step", "step_pct", "shares", "amount",
+                "base", "lo", "hi", "step", "step_pct", "cost_pct", "net_step_pct",
+                "down_px", "up_px", "pos_pct", "init_pct", "init_slots", "max_pos_pct",
+                "lot_shares", "min_capital", "shares", "amount",
                 "init_shares", "init_amount", "max_lots", "max_shares", "min_shares",
                 "review_days", "review_date", "budget",
             )
@@ -233,17 +238,21 @@ def main(argv: list[str] | None = None) -> int:
         sc = rg["screen"]
         gates = sc.get("gates") or []
         ok_n = sum(1 for g in gates if g.get("ok"))
-        if sc.get("ok"):
+        if sc.get("ok") and rg.get("params"):
             print(f"  [前置筛选] {ok_n}/{len(gates)} 通过 → 进入网格参数计算")
             p = rg["params"]
-            print(f"    基准 {p['base']:.2f} · 区间 {p['lo']:.2f}–{p['hi']:.2f} · 每涨跌 {p['step_pct']:.2f}%（0.5×ATR={p['step']:.2f} 元）· "
-                  f"{p['shares']:,} 股/笔（约 {p['amount']:,.0f} 元）· 最大 {p['max_shares']:,} 股 · 复盘 {p['review_date']}")
+            print(f"    基准 {p['base']:.2f} · 区间 {p['lo']:.2f}–{p['hi']:.2f} · 每涨跌 {p['step_pct']:.2f}%（扣费后净空间 {p['net_step_pct']:.2f}%）· "
+                  f"每格 {p['pos_pct']:g}% 总资金 · 初始 {p['init_slots']} 格（{p['init_pct']:g}%）· 最大 {p['max_lots']} 格（{p['max_pos_pct']:g}%）· "
+                  f"复盘 {p['review_date']}")
+            print(f"    示例 50 万：每格 {p['shares']:,} 股（约 {p['amount']:,.0f} 元）· 初始 {p['init_shares']:,} 股 · 最大 {p['max_shares']:,} 股")
             r = rg["review"]
             wr = f"{r['win_rate'] * 100:.1f}%" if r.get("win_rate") is not None else "—"
             av = f"{r['avg_ret'] * 100:+.2f}%" if r.get("avg_ret") is not None else "—"
             print(f"    回测：{r['cycles']} 轮 / {r['n_pairs']} 对 / 配对胜率 {wr} / 平均每对 {av} / "
                   f"总收益 {r['total_ret'] * 100:+.2f}% / 最大回撤 {r['max_dd'] * 100:.1f}% / "
                   f"手续费 {r['fees_total']:,.0f} 元（{r['orders_count']} 笔）")
+        elif sc.get("ok"):
+            print(f"  [前置筛选] {ok_n}/{len(gates)} 通过 → [策略层] 不生成网格参数 · {rg.get('why', '')}")
         else:
             print(f"  [前置筛选] {ok_n}/{len(gates)} 通过 → 不进入网格参数计算 · {sc.get('why', '')}")
         print(f"  输出（网格投顾版）：{rg['out']['adviser']['path']}  (sha256 {rg['out']['adviser']['sha256'][:16]}…)")

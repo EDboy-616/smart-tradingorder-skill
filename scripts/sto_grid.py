@@ -236,10 +236,12 @@ def screen_grid_at(bars: list[dict], i: int, name: str = "", code: str = "",
 
     # 单格空间属于策略层，筛选阶段只计算进 vals，不参与通过与否
     sh = _shares(GRID_PER, close, code)
+    lot_shares = R.STAR_LOT if code.startswith("688") else R.LOT
+    cost_sh = sh if sh > 0 else lot_shares
     step = R.round2(GRID_STEP_K * a)
     step_pct = round(step / close * 100.0, 2) if close > 0 else 0.0
-    cost_pct = _grid_cost_pct(close, sh)
-    net_step_pct = step_pct - cost_pct
+    cost_pct = _grid_cost_pct(close, cost_sh)
+    net_step_pct = round(step_pct - cost_pct, 2)
 
     ok = all(g["ok"] for g in gates)
     why = "" if ok else next(g["text"] for g in gates if not g["ok"])
@@ -278,6 +280,19 @@ def build_pack_grid(bars: list[dict], name: str = "", code: str = "") -> dict:
     hi = R.round2(vals["high60"])
     step = R.round2(GRID_STEP_K * a)
     step_pct = round(step / close * 100.0, 2) if close > 0 else 0.0
+    cost_pct = float(vals.get("cost_pct") or 0.0)
+    net_step_pct = round(step_pct - cost_pct, 2)
+    # 策略层：单格扣费后净空间不足，不进入参数与回测
+    if net_step_pct < GRID_MIN_NET_STEP_PCT:
+        pk["stage"] = "strategy"
+        pk["why"] = (f"单格净空间 {net_step_pct:.2f}% 不足（需 ≥ {GRID_MIN_NET_STEP_PCT:g}%："
+                     f"步长 {step_pct:.2f}% − 单格成本 {cost_pct:.2f}%）")
+        pk.update({
+            "atr": a, "atr_pct": vals["atr_pct"], "lo": lo, "hi": hi,
+            "step": step, "step_pct": step_pct,
+            "cost_pct": cost_pct, "net_step_pct": net_step_pct,
+        })
+        return pk
     # 用最终显示的两位小数百分比反推首档触发价，保证卡片与 App 输入一致
     down_px = R.round2(close * (1.0 - step_pct / 100.0))
     up_px = R.round2(close * (1.0 + step_pct / 100.0))
@@ -290,6 +305,7 @@ def build_pack_grid(bars: list[dict], name: str = "", code: str = "") -> dict:
         "atr": a, "atr_pct": vals["atr_pct"], "lo": lo, "hi": hi,
         "w_atr": vals["w_atr"], "pos": vals["pos"], "amt60": vals["amt60"],
         "step": step, "step_pct": step_pct, "base": close,
+        "cost_pct": cost_pct, "net_step_pct": net_step_pct,
         "down_px": down_px, "up_px": up_px,
         "shares": sh, "amount": R.round2(sh * close),
         "pos_pct": GRID_POS_PCT * 100.0, "max_pos_pct": GRID_POS_PCT * 100.0 * GRID_SLOTS,
@@ -542,7 +558,9 @@ def review_grid(bars: list[dict], name: str = "", code: str = "",
                 vals = scr["vals"]
                 sh = int(vals["shares"])
                 close = b["close"]
-                if sh > 0:
+                step_pct_j = round(R.round2(GRID_STEP_K * vals["atr"]) / close * 100.0, 2)
+                net_step_j = step_pct_j - float(vals.get("cost_pct") or 0.0)
+                if sh > 0 and net_step_j >= GRID_MIN_NET_STEP_PCT:
                     buy_px = _slip(close, "buy")
                     init_sh = sh * GRID_INIT_SLOTS
                     amount = buy_px * init_sh
