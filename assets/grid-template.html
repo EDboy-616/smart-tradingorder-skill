@@ -176,7 +176,7 @@
   .fee-head #feesub{font-size:12.5px;color:var(--ink3)}
   .fee-head b{color:var(--red);font-family:"DIN Alternate","Bahnschrift","Segoe UI",sans-serif;font-size:15px;font-weight:700}
   .fee-grid{display:flex;flex-direction:column;gap:9px}
-  .fee{display:grid;grid-template-columns:92px minmax(0,1fr) 148px;align-items:center;gap:14px;min-width:0}
+  .fee{display:grid;grid-template-columns:92px minmax(0,1fr) 170px;align-items:center;gap:14px;min-width:0}
   .fee .lab{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:600;color:var(--ink2);white-space:nowrap}
   .fee .lab em{font-style:normal;font-size:10.5px;font-weight:700;color:var(--red);background:var(--red-soft);border-radius:4px;padding:1px 5px}
   .fee .amt{font-family:"DIN Alternate","Bahnschrift","Segoe UI",sans-serif;font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
@@ -288,7 +288,7 @@
   </div>
 {{BODY}}
   <div class="foot">
-    <b>说明：</b>参数按最新行情计算，未实际下单，不构成投资建议。回测已扣佣金、印花税与滑点；失效后 App 不代卖持仓。
+    <b>说明：</b>参数按最新行情计算，未实际下单，不构成投资建议。回测已扣佣金、印花税与滑点；上破 / 卖空 / 除权保留底仓等回落续网，下破 / 满仓 / 委托失败次日开盘人工清仓。
   </div>
 </div>
 <script>

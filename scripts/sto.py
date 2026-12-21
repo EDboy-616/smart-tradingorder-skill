@@ -1,9 +1,10 @@
 """智能交易推荐单 · 命令行入口。
 
 线路 2（默认，一次性条件单）：低吸买卡 + 保护卖卡，输出双卡合订底稿 + 客户版。
-线路 1（--line 1，网格交易）：先过 4 条初筛硬门槛，通过后按 v3.12 自适应等比网格
-（120 日箱体 / 1×ATR 步长 / 6–10 格 / 动态底仓）计算参数，并用底座口径 + 滚动续网状态机回测，
-输出单张网格交易参数包（含价位阶梯、参数来源与续网规则、收益曲线、回测结果、手续费）。
+线路 1（--line 1，网格交易）：先过 4 条初筛硬门槛（含 3 年长期横盘），通过后按 v3.14 长期横盘版
+自适应等比网格（120 日箱体 / 1×ATR 步长 / 6–12 格 / 动态底仓 / 只在下半箱开新网）计算参数，
+并用底座口径 + 滚动续网状态机回测，输出单张网格交易参数包
+（含价位阶梯、参数来源与续网规则、周期可切换收益曲线、回测结果、累计佣金）。
 
 用法：
   python sto.py 600519
@@ -17,6 +18,9 @@
 v3.12.0：线路 1 自适应等比网格 + 滚动续网；线路 1 只保留单张网格参数包，不再输出客户版。
 v3.13.0：线路 1 回测窗口改为最新交易日前推 5 年（不足 5 年取满足 270 根预热后的最长区间），
          回测图加入「持有对照」赭金虚线（回测起点收盘买入并一直持有到期末，含现金分红）。
+v3.14.0：初筛第 4 条改为「3 年长期横盘」（净涨跌 ±25% / 70% 交易日在均值±20% / 至少 2 次往返 / ATR 1.5–5%）；
+         并入测试版 B（N 上限 12、只在下半箱开新网、上破保留底仓等回落续网、连续 10 日站稳旧上沿才上移）；
+         回测周期选项改为全部/3年/1年/6个月/3个月/1个月，累计佣金改为按 50 万本金示例显示元金额。
 """
 from __future__ import annotations
 
@@ -150,6 +154,7 @@ def run_grid(query: str, out_dir: str, history_start: str = sto_fetch.GRID_HISTO
         "screen": {"ok": pk.get("ok") or pk.get("stage") == "strategy",
                    "why": "" if (pk.get("ok") or pk.get("stage") == "strategy") else pk.get("why", ""),
                    "gates": pk.get("gates", [])},
+        "range_fit": pk.get("range_fit"),
         "out": {
             "pack": {"path": str(apath), "sha256": hashlib.sha256(adata).hexdigest()},
         },
@@ -167,13 +172,16 @@ def run_grid(query: str, out_dir: str, history_start: str = sto_fetch.GRID_HISTO
                 "review_days", "review_date", "budget",
             )
         }
+        res["params"]["entry_wait"] = bool(float(res["params"].get("box_pos") or 0.0) > G.GRID_ENTRY_POS_MAX + 1e-9)
+        res["params"]["entry_mid"] = round((float(res["params"].get("lo") or 0.0)
+                                            + float(res["params"].get("hi") or 0.0)) / 2.0, 2)
     if rv:
         res["review"] = {
             k: rv.get(k) for k in (
                 "n_pairs", "n_buys", "n_sells", "win_rate", "avg_ret",
                 "total_ret", "max_dd", "fees_total", "orders_count",
                 "cycles", "term_reasons", "opens", "renewals", "renew_after",
-                "cooldown_blocks", "manual_pauses", "cycle_log",
+                "cooldown_blocks", "manual_pauses", "entry_wait_blocks", "wait_exits", "cycle_log",
             )
         }
     return res
@@ -248,14 +256,24 @@ def main(argv: list[str] | None = None) -> int:
             print(f"    50 万示例：每格预算 {p['per_amount']:,.0f} 元 → 每笔 {p['shares']:,} 股（{p['amount']:,.0f} 元，占 {p['slot_pct']:.2f}%）· "
                   f"初始 {p['init_slots']} 格/{p['init_shares']:,} 股（{p['init_pct']:.2f}%）· "
                   f"最大 {p['n']} 格/{p['max_shares']:,} 股（{p['max_pos_pct']:.2f}%）· 复盘 {p['review_date']}")
+            if p.get("entry_wait"):
+                print(f"    当前状态：箱体上半区（位置 {p['box_pos'] * 100:.0f}%）→ 暂不开新网，"
+                      f"等回落到中位价 {p['entry_mid']:.2f} 以下再评估")
+            else:
+                print(f"    当前状态：箱体下半区（位置 {p['box_pos'] * 100:.0f}%）→ 可按参数先买底仓再挂网格")
+            rf = rg.get("range_fit") or {}
+            if rf:
+                print(f"    3 年横盘适配度参考 {rf.get('score', 0):.1f}/100 · 净涨跌 {rf.get('net_ret', 0) * 100:+.1f}% · "
+                      f"均值±20%内 {rf.get('within20', 0) * 100:.0f}%")
             r = rg["review"]
             wr = f"{r['win_rate'] * 100:.1f}%" if r.get("win_rate") is not None else "—"
             av = f"{r['avg_ret'] * 100:+.2f}%" if r.get("avg_ret") is not None else "—"
             terms = " / ".join(f"{k} {v}" for k, v in sorted((r.get("term_reasons") or {}).items())) or "—"
             print(f"    回测：{r['cycles']} 轮 / {r['n_pairs']} 对 / 配对胜率 {wr} / 平均每对 {av} / "
                   f"总收益 {r['total_ret'] * 100:+.2f}% / 最大回撤 {r['max_dd'] * 100:.1f}% / "
-                  f"手续费 {r['fees_total']:,.0f} 元（{r['orders_count']} 笔）")
+                  f"累计佣金 {r['fees_total']:,.0f} 元（{r['orders_count']} 笔）")
             print(f"    续网：重开 {r['renewals']} 次 · 结束原因 {terms} · 冷却拦截 {r['cooldown_blocks']} 日 · "
+                  f"入场等待 {r.get('entry_wait_blocks', 0)} 日 · 等待清仓 {r.get('wait_exits', 0)} 次 · "
                   f"失败暂停 {r['manual_pauses']} 次 · 复盘 {p['review_days']} 交易日")
         elif sc.get("ok"):
             print(f"  [初筛] {ok_n}/{len(gates)} 通过 → [策略层] 不生成网格参数 · {rg.get('why', '')}")
