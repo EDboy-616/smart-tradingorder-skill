@@ -18,9 +18,9 @@ USER_AGENT = "Mozilla/5.0"
 
 # 线路 2 取数起点：保证 2023-01-03 起每个交易日都有 181 根以上历史
 HISTORY_START = "2021-12-01"
-# 线路 1 取数起点：回测窗口 5 年 + 约 4 年指标预热（3 年横盘筛选 + MA250/ATR/120 日箱体）
+# 线路 1 取数起点：回测窗口 5 年 + 约 2 年指标预热（MA250/ATR/120 日箱体）
 GRID_BACKTEST_YEARS = 5
-GRID_WARMUP_YEARS = 4
+GRID_WARMUP_YEARS = 2
 
 
 def _years_ago(years: int, today: _dt.date | None = None) -> str:
