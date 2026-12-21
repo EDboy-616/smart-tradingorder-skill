@@ -23,7 +23,7 @@
     </g>
     <text x="80" y="70" font-family="Georgia, 'Songti SC', serif" font-size="44" font-weight="700" fill="#1c1b18">智能交易推荐单</text>
     <text x="80" y="118" font-family="Consolas, monospace" font-size="17" letter-spacing="6" fill="#6b6458">SMART TRADING ORDER · 条件单参数包</text>
-    <text x="1360" y="118" text-anchor="end" font-family="Consolas, monospace" font-size="17" fill="#6b6458">NO. v3.6</text>
+    <text x="1360" y="118" text-anchor="end" font-family="Consolas, monospace" font-size="17" fill="#6b6458">NO. v3.15</text>
     <!-- 左：三栏关键值示意 -->
     <g font-family="Microsoft YaHei, sans-serif">
       <rect x="80" y="170" width="4" height="64" fill="#b23a2a"/>
