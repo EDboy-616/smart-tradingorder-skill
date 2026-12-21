@@ -1,11 +1,12 @@
-"""线 2 一次性条件单（v3）：
-  A「低吸买卡」—— 定价买入，触发价 = 收盘 − 5×ATR20，每 5 交易日发一张、20 日有效、最多 4 张，
-                  成交后第 5 个交易日手动卖同股数（客户经理提醒）
+"""线 2 一次性条件单（v2 · 单卡闭环）：
+  A「低吸买卡」—— 反弹买入，监控价 = 收盘 − 5×ATR20，跌破后从低点反弹 0.3×ATR20 确认成交；
+                  单卡单次（一笔未了不发新卡），每 5 交易日一期、20 日有效、单卡 15 万；
+                  成交后第 5 个交易日收盘手动卖同股数（客户经理提醒）
   C「保护卖卡」—— 止盈止损，基准价 = 前收盘，止损幅度 = 固定 9%（基准价 × 91%），不设止盈，
                   委托价 即时买一价，数量 全部持仓，40 交易日有效期
   B「网格交易」（线 1，未上线，保留函数）—— 初始基准价 = 收盘，步长 0.5×ATR，区间 ±3 步，每笔 5 万，最大 3 格，20 日一期
 
-输出：参数包（给客户照填）+ 本票体检（该票 2023 年起滚动回放，日线近似、T+1、扣费）。
+输出：参数包（给客户照填）+ 策略回测（本票，该票 2023 年起滚动回放，日线近似、T+1、扣费）。
 """
 from __future__ import annotations
 
@@ -100,12 +101,14 @@ def amt60_at(bars: list[dict], i: int, code: str) -> float:
 
 
 def next_period(date_str: str) -> tuple[int, str]:
-    """date_str 之后（不含当天）最近的一期：返回 (期号, 发卡日)。第 1 期 = 2026-12-21。"""
-    d = PERIOD_ANCHOR
-    k = 0
-    while d <= date_str and k < 400:
+    """date_str 所属期：返回 (期号, 本期起始日)。第 1 期 = 2026-12-21，每 5 个交易日一期。"""
+    k, d = 0, PERIOD_ANCHOR
+    while k < 400:
+        nxt, _ = R.add_trading_days(PERIOD_ANCHOR, PERIOD_GAP * (k + 1))
+        if date_str < nxt:
+            break
         k += 1
-        d, _ = R.add_trading_days(PERIOD_ANCHOR, PERIOD_GAP * k)
+        d = nxt
     return k + 1, d
 
 
@@ -155,8 +158,8 @@ def build_pack_a(bars: list[dict], name: str = "", code: str = "") -> dict:
          f"近 60 日日均成交额 {amt60 / 1e8:.2f} 亿（≥ {A_MIN_AMT / 1e8:g} 亿）" if amt60 >= A_MIN_AMT
          else f"近 60 日日均成交额 {amt60 / 1e8:.2f} 亿（需 ≥ {A_MIN_AMT / 1e8:g} 亿）")
     vd, _ = R.add_trading_days(pk["date"], A_VALID)
-    nr, _ = R.add_trading_days(pk["date"], A_GAP)
     pno, pdate = next_period(pk["date"])
+    nr, _ = R.add_trading_days(pdate, A_GAP)
     pk.update({
         "trigger": trig, "order": order, "shares": sh,
         "amount": R.round2(sh * order), "valid": {"D": A_VALID, "to_date": vd},

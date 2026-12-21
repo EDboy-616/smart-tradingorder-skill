@@ -1,14 +1,15 @@
 """智能交易推荐单 · 命令行入口（线 2 一次性条件单：低吸买卡 + 保护卖卡）。
 
-每只票输出 3 张单文件 HTML：
-  投顾底稿（含 01–05、费率影响、本票体检）2 张 + 客户参数卡 1 张（合并两卡：① 低吸买·空仓用；② 保护卖·已持仓用）。
+每只票输出 2 张单文件 HTML：
+  投顾底稿 1 张（双卡合订：顶部切换 ① 低吸买卡 / ② 保护卖卡，每张 01–05）
+  + 客户参数卡 1 张（合并两卡：① 低吸买·空仓用；② 保护卖·已持仓用）。
 
 用法：
   python sto.py 600519
   python sto.py 贵州茅台 --out-dir output
   python sto.py 600519 --json
 
-流程：解析代码/名称 -> 拉日线（不复权）-> 两张卡（A 低吸买 / C 保护卖）+ 本票体检 -> 填 v5 底稿模板与客户版模板 -> 写 3 张 HTML。
+流程：解析代码/名称 -> 拉日线（不复权）-> 两张卡（A 低吸买 / C 保护卖）+ 策略回测（本票）-> 填 v5 双卡合订模板与客户版模板 -> 写 2 张 HTML。
 同一交易日、同一只票重复运行，输出文件逐字节一致。
 """
 from __future__ import annotations
@@ -87,17 +88,15 @@ def run(query: str, out_dir: str, history_start: str = sto_fetch.HISTORY_START) 
     ra = M.review_a(bars, code=code)
     rc = M.review_c(bars, code=code)
 
-    pages = sto_render.render_pages(pa, ra, pc, rc)
+    report_html = sto_render.render_page(pa, ra, pc, rc)
     out_dir_path = Path(out_dir)
     out_dir_path.mkdir(parents=True, exist_ok=True)
     outs = {}
-    for key, tag in (("a", "低吸买"), ("c", "保护卖")):
-        html = pages[key]
-        _assert_offline(html)
-        out_path = out_dir_path / f"{pa['date']}_{_safe_name(name)}_{code}_{tag}.html"
-        data = html.encode("utf-8")
-        out_path.write_bytes(data)
-        outs[key] = {"path": str(out_path), "sha256": hashlib.sha256(data).hexdigest()}
+    _assert_offline(report_html)
+    rpath = out_dir_path / f"{pa['date']}_{_safe_name(name)}_{code}_双卡合订.html"
+    rdata = report_html.encode("utf-8")
+    rpath.write_bytes(rdata)
+    outs["report"] = {"path": str(rpath), "sha256": hashlib.sha256(rdata).hexdigest()}
     chtml = sto_render.render_client_page(pa, pc)
     _assert_offline(chtml)
     cout = out_dir_path / f"{pa['date']}_{_safe_name(name)}_{code}_客户版.html"
@@ -145,7 +144,7 @@ def run_pool(queries: list[str], out_dir: str = "output") -> dict:
     return {"ok": True, "n": len(queries), "ok_n": ok_n, "path": str(out_path)}
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="智能交易推荐单：输入股票代码或名称，输出两张 v5 展示页 HTML（低吸买 / 保护卖各一张）")
+    parser = argparse.ArgumentParser(description="智能交易推荐单：输出 2 张 HTML（投顾双卡合订底稿 + 客户参数卡）")
     parser.add_argument("query", help="股票代码（600519 / sh600519）或名称（贵州茅台）")
     parser.add_argument("--out-dir", default="output", help="输出目录，默认 ./output")
     parser.add_argument("--json", action="store_true", help="只输出 JSON 摘要")
@@ -193,8 +192,7 @@ def main(argv: list[str] | None = None) -> int:
           f"{(cr['win_rate'] * 100 if cr['win_rate'] is not None else 0):.0f}% / 平均每笔 "
           f"{(cr['avg_ret'] * 100 if cr['avg_ret'] is not None else 0):+.2f}% / 4 年总收益 "
           f"{cr['total_ret'] * 100:+.2f}% / 最大回撤 {cr['max_dd'] * 100:.1f}%")
-    print(f"  输出（低吸买）：{r['out']['a']['path']}  (sha256 {r['out']['a']['sha256'][:16]}…)")
-    print(f"  输出（保护卖）：{r['out']['c']['path']}  (sha256 {r['out']['c']['sha256'][:16]}…)")
+    print(f"  输出（双卡合订）：{r['out']['report']['path']}  (sha256 {r['out']['report']['sha256'][:16]}…)")
     print(f"  输出（客户版）：{r['out']['client']['path']}  (sha256 {r['out']['client']['sha256'][:16]}…)")
     return 0
 
