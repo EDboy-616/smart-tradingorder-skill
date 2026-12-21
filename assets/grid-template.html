@@ -111,6 +111,38 @@
   .stopline .lab{flex:none;font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--red)}
   .stopline b{color:var(--ink);font-weight:700}
 
+  /* 03 价位阶梯 + 参数来源 / 续网规则 */
+  .ladder{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:12px 14px 10px}
+  .lad-base{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;padding-bottom:9px;border-bottom:1px solid var(--line);margin-bottom:8px}
+  .lad-base span{font-size:13px;color:var(--ink3)}
+  .lad-base b{font-family:"DIN Alternate","Bahnschrift","Segoe UI",sans-serif;font-size:26px;font-weight:700;
+    color:#7a5c2e;line-height:1.1;font-variant-numeric:tabular-nums}
+  .lad-base em{font-style:normal;font-size:12.5px;color:var(--ink3)}
+  .lad-cols{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+  .lad-col{min-width:0}
+  .lad-head{display:flex;justify-content:space-between;gap:8px;align-items:baseline;font-size:13px;font-weight:700;margin-bottom:5px}
+  .lad-head span{font-weight:500;font-size:12px;color:var(--ink3);white-space:nowrap}
+  .lad-col.buy .lad-head{color:var(--green)}
+  .lad-col.sell .lad-head{color:var(--red)}
+  .lad-row{display:grid;grid-template-columns:56px 92px 1fr;align-items:baseline;gap:6px;
+    padding:4px 0;border-top:1px dashed #eee7d9;font-size:13px}
+  .lad-row .k{color:var(--ink3);font-size:12px}
+  .lad-row b{font-family:"DIN Alternate","Bahnschrift","Segoe UI",sans-serif;font-size:16px;font-weight:700;
+    font-variant-numeric:tabular-nums}
+  .lad-col.buy .lad-row b{color:var(--green)}
+  .lad-col.sell .lad-row b{color:var(--red)}
+  .lad-row .p{font-size:12px;color:var(--ink3);font-variant-numeric:tabular-nums}
+  .lad-empty{font-size:12.5px;color:var(--ink3);padding:6px 0}
+  .lad-note{margin-top:9px;padding-top:8px;border-top:1px solid var(--line);font-size:12px;line-height:1.7;color:var(--ink3)}
+  .lad-note strong{color:var(--ink2);font-weight:700}
+  .rules{display:grid;grid-template-columns:1.04fr 1fr;gap:24px;margin-top:14px}
+  .rule-card{min-width:0}
+  .rule-card h3{font-size:13.5px;font-weight:700;color:var(--ink2);margin-bottom:5px}
+  .rule-card ul{list-style:none;display:flex;flex-direction:column;gap:4px}
+  .rule-card li{position:relative;padding-left:11px;font-size:12.5px;line-height:1.72;color:var(--ink2)}
+  .rule-card li::before{content:"";position:absolute;left:0;top:.68em;width:4px;height:4px;border-radius:50%;background:var(--gold)}
+  .rule-card li b{color:var(--ink);font-weight:700}
+
   /* 03 回测 + 费用：同一块 */
   .chart-legend{display:flex;gap:20px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--ink2);margin:0 0 6px}
   .chart-legend i{display:inline-block;width:20px;height:3px;border-radius:2px;margin-right:7px;vertical-align:middle}
@@ -215,6 +247,8 @@
     .pb:nth-last-child(-n+2){border-bottom:0}
     .steps{grid-template-columns:1fr;gap:16px}
     .step{padding-left:32px}
+    .lad-cols,.rules{grid-template-columns:1fr;gap:14px}
+    .lad-head{flex-wrap:wrap}
     .stopline{display:block}
     .stopline .lab{display:block;margin-bottom:3px}
     .kpi-strip{grid-template-columns:repeat(2,1fr)}

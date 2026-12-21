@@ -1,23 +1,33 @@
-"""线路 1 · 网格交易：4 条初筛硬门槛 → 参数计算 → 底座口径回测。
+"""线路 1 · 网格交易：4 条初筛硬门槛 → 自适应等比网格参数 → 底座口径回测。
 
 核心口径（一创智富通 App · 网格交易）：
 - 先过 4 条初筛硬门槛（历史数据 / 风险标记 / 流动性 / 长期趋势含波动），全部通过才进入参数计算；其余指标只作参考展示；
-- 仓位按总资金百分比：每格 10%，最多 3 格（单票上限 30%），初始先买 2 格底仓（20%），避免 1 格底仓卖出一次后无货可卖导致网格提前结束；
-- 初始基准价 = T 日收盘；区间 = 近 60 日高低点；每涨/跌幅度 = 0.5×ATR20 换算的两位小数百分比；
-- 最小底仓 0；每次触发后基准价更新为触发价；盘中越界、最大持仓/最小底仓、除权除息、触发失败均结束；
-- 20 个交易日只是人工复盘日，App 不会自动到期。
+- 120 日箱体定区间与格数：lo/hi = 近 120 日最低/最高，N = clamp(round(箱宽/ATR20), 6, 10)；
+- 步长 = round2(1.0×ATR20)，换算为两位小数百分比；每格资金 = 总资金×30%÷N；
+- 每笔股数按整手向下取整；初始底仓按现价到上沿的格数，夹在 2 格到 floor(N/2) 格；最大持仓 N 格；最小底仓 0；
+- 初始基准价 = T 日收盘；策略层校验单格净空间 ≥0.5%，区间宽度需 ≥5×ATR20；
+- 底座内更新：每次触发后基准价更新为当时最新价，不做倍数委托；跳空按开盘最新价只触发一次并重置基准；
+- 盘后续网：上破/卖空结束→次日按最新 120 日箱体滚动；下破/满仓结束→收盘站回旧 lo 或冷却满 15 个交易日后重开；
+  除权次日重算；触发失败暂停自动续网；20 交易日只是人工复盘日，App 不会自动到期。
 """
 from __future__ import annotations
 
 import copy
+import math
 from statistics import mean
 
 import sto_modes as M
 import sto_rule as R
 
-# ---------- 线路 1 参数（旧参数口径） ----------
-GRID_STEP_K = 0.5
-GRID_RANGE_N = 60
+# ---------- 线路 1 参数（v3.12 自适应网格口径） ----------
+GRID_BOX_N = 120                # 箱体窗口：近 120 个交易日高低点
+GRID_RANGE_N = 60               # 仅用于初筛参考指标的区间/位置与 60 日均额
+GRID_N_MIN = 6                  # 动态格数下限
+GRID_N_MAX = 10                 # 动态格数上限（十等分法上限）
+GRID_TOTAL_POS = 0.30           # 单票网格总预算占总资金比例（最大暴露 30%）
+GRID_ATR_K = 1.0                # 步长 = 1.0×ATR20
+GRID_MIN_WIDTH_ATR = 5.0        # 箱体宽度下限（至少放得进 5 个 ATR 步长）
+GRID_COOLDOWN_D = 15            # 下破/满仓后的最长冷却交易日数
 GRID_MIN_HISTORY = 270           # 历史数据下限（需算 MA250 及其 20 日斜率、250 日涨跌）
 GRID_MIN_ATR_PCT = 1.5
 GRID_MAX_ATR_PCT = 5.0
@@ -30,12 +40,8 @@ GRID_ADX_N = 14                  # 仅参考指标：ADX14
 GRID_CROSS_N = 20                # 仅参考指标：穿越统计用均线
 GRID_CROSS_LOOK = 60             # 仅参考指标：穿越统计回看天数
 GRID_MIN_NET_STEP_PCT = 0.50     # 单格净空间下限（策略层使用，不属于初筛）
-GRID_PER = 50000.0              # 回测内部名义每格金额（仅用于手数与回测折算，不对外展示）
-GRID_SLOTS = 3
-GRID_INIT_SLOTS = 2             # 初始底仓 2 格（20%），留出卖出库存，避免 1 格卖出后即断货
-GRID_BUDGET = 500000.0          # 回测内部名义总资金（每格 10% = 5 万；最大 3 格 = 30%）
+GRID_BUDGET = 500000.0          # 回测/页面示例内部总资金（每格金额 = 总资金×30%÷N）
 GRID_MIN_AMT = 1.0e8            # 近 60 日日均成交额下限（元）
-GRID_POS_PCT = 0.10             # 每格仓位占总资金比例
 GRID_REVIEW_D = 20              # 仅人工复盘日，不是 App 截止日期
 SLIP_RATE = 0.0005              # 回测滑点估算：单边 0.05%（另设 1 分钱最小滑点）
 
@@ -219,27 +225,138 @@ def screen_grid_at(bars: list[dict], i: int, name: str = "", code: str = "",
     ok = all(g["ok"] for g in gates)
     why = "" if ok else next(g["text"] for g in gates if not g["ok"])
 
-    # 单格空间属于策略层，筛选阶段只计算进 vals，不参与通过与否
-    sh = _shares(GRID_PER, close, code)
-    lot_shares = R.STAR_LOT if code.startswith("688") else R.LOT
-    cost_sh = sh if sh > 0 else lot_shares
-    step = R.round2(GRID_STEP_K * a)
-    step_pct = round(step / close * 100.0, 2) if close > 0 else 0.0
-    cost_pct = _grid_cost_pct(close, cost_sh)
-    net_step_pct = round(step_pct - cost_pct, 2)
-
     vals = {
         "atr": a, "atr_pct": atr_pct, "low60": low60, "high60": high60,
-        "width": width, "w_atr": w_atr, "pos": pos, "amt60": amt60, "shares": sh,
+        "width": width, "w_atr": w_atr, "pos": pos, "amt60": amt60,
         "ret60": ret60, "ret250": ret250, "ma250": ma_now, "ma250_slope": ma_slope,
         "ma_dev": ma_dev, "crosses": crosses, "adx14": adx14,
-        "step_pct": step_pct, "cost_pct": cost_pct, "net_step_pct": net_step_pct,
     }
     return {"ok": ok, "gates": gates, "why": why, "vals": vals}
 
 
+def _clamp_int(x: int, lo: int, hi: int) -> int:
+    return max(lo, min(hi, x))
+
+
+def compute_grid_plan(bars: list[dict], i: int, code: str = "", budget: float = GRID_BUDGET,
+                      vals: dict | None = None, name: str = "",
+                      adx14: float | None = None) -> dict:
+    """按 v3.12 自适应等比网格公式计算单期参数（可被页面、回测、批量筛选复用）。
+
+    信号日 T = i 收盘；区间取近 120 日高低点；格数 N = clamp(round(箱宽/ATR20), 6, 10)；
+    步长 = round2(1.0×ATR20)，步长% = round(步长/收盘×100, 2)；每格资金 = 总资金×30%÷N；
+    每笔股数按整手向下取整；初始底仓 = clamp(ceil(ln(hi/close)/ln(1+步长%)), 2, floor(N/2))。
+    失败返回 ok=False（stage='screen' 初筛未过 / stage='strategy' 策略层未过）与原因。
+    """
+    if vals is None:
+        scr = screen_grid_at(bars, i, name, code, adx14=adx14)
+        if not scr["ok"]:
+            return {"ok": False, "stage": "screen", "why": scr["why"], "screen": scr}
+        vals = scr["vals"]
+    if i < 0 or i >= len(bars):
+        return {"ok": False, "stage": "strategy", "why": "无行情数据"}
+    if i + 1 < GRID_BOX_N:
+        return {"ok": False, "stage": "strategy",
+                "why": f"历史不足 {GRID_BOX_N} 个交易日，无法取 {GRID_BOX_N} 日箱体"}
+
+    close = float(bars[i]["close"])
+    date = bars[i]["date"]
+    a = float(vals.get("atr") or R.atr_at(bars, i))
+    base_info = {
+        "ok": False, "stage": "strategy", "base": close, "close": close, "date": date,
+        "atr": a, "atr_pct": (a / close * 100.0) if close > 0 else 0.0,
+        "box_n": GRID_BOX_N, "budget": budget, "why": "",
+    }
+    if close <= 0 or a <= 0:
+        base_info["why"] = "收盘价或 ATR20 无效"
+        return base_info
+
+    seg = bars[i - GRID_BOX_N + 1:i + 1]
+    lo = R.round2(min(x["low"] for x in seg))
+    hi = R.round2(max(x["high"] for x in seg))
+    width = hi - lo
+    w_atr = width / a if a > 0 else 0.0
+    box_pos = (close - lo) / width if width > 0 else 0.5
+    base_info.update({"lo": lo, "hi": hi, "width": width, "w_atr_box": w_atr, "box_pos": box_pos})
+
+    if lo <= 0 or width <= 0:
+        base_info["why"] = f"{GRID_BOX_N} 日箱体无效（{lo:.2f}–{hi:.2f}）"
+        return base_info
+    if w_atr + 1e-9 < GRID_MIN_WIDTH_ATR:
+        base_info["why"] = (f"{GRID_BOX_N} 日箱体 {lo:.2f}–{hi:.2f} 仅 {w_atr:.1f}×ATR20"
+                            f"（需 ≥ {GRID_MIN_WIDTH_ATR:g}×ATR，区间太窄放不进一张网）")
+        return base_info
+
+    step = R.round2(GRID_ATR_K * a)
+    if step <= 0:
+        base_info["why"] = "ATR20 步长不足 0.01 元"
+        return base_info
+    step_pct = R.round2(step / close * 100.0)
+    if step_pct <= 0:
+        base_info["why"] = "步长百分比不足 0.01%"
+        return base_info
+
+    n_raw = width / a
+    n = _clamp_int(int(math.floor(n_raw + 0.5 + 1e-12)), GRID_N_MIN, GRID_N_MAX)
+    slot_amt = budget * GRID_TOTAL_POS / n
+    shares = _shares(slot_amt, close, code)
+    lot_shares = R.STAR_LOT if code.startswith("688") else R.LOT
+    base_info.update({
+        "n": n, "grid_n": n, "n_raw": round(n_raw, 3), "max_lots": n,
+        "step": step, "step_pct": step_pct, "slot_amt": round(slot_amt, 2),
+        "shares": shares, "lot_shares": lot_shares,
+        "pos_pct": R.round2(GRID_TOTAL_POS * 100.0 / n),
+    })
+    if shares <= 0:
+        base_info["why"] = (f"每格预算 {slot_amt:,.0f} 元不足 1 手"
+                            f"（{lot_shares} 股×{close:.2f} 元）")
+        return base_info
+
+    cost_pct = _grid_cost_pct(close, shares)
+    net_step_pct = round(step_pct - cost_pct, 2)
+    base_info.update({"cost_pct": cost_pct, "net_step_pct": net_step_pct})
+    if net_step_pct < GRID_MIN_NET_STEP_PCT:
+        base_info["why"] = (f"单格净空间 {net_step_pct:.2f}% 不足（需 ≥ {GRID_MIN_NET_STEP_PCT:g}%："
+                            f"步长 {step_pct:.2f}% − 每笔 {shares:,} 股成本 {cost_pct:.2f}%）")
+        return base_info
+
+    if hi > close and step_pct > 0:
+        up_steps = int(math.ceil(math.log(hi / close) / math.log(1.0 + step_pct / 100.0) - 1e-9))
+    else:
+        up_steps = 0
+    max_init = max(2, n // 2)
+    init_slots = _clamp_int(up_steps, 2, max_init)
+
+    init_shares = shares * init_slots
+    max_shares = shares * n
+    amount = R.round2(shares * close)
+    init_amount = R.round2(init_shares * close)
+    max_amount = R.round2(max_shares * close)
+    slot_pct = R.round2(amount / budget * 100.0) if budget > 0 else 0.0
+    init_pct = R.round2(init_amount / budget * 100.0) if budget > 0 else 0.0
+    max_pos_pct = R.round2(max_amount / budget * 100.0) if budget > 0 else 0.0
+    min_capital = R.round2(lot_shares * close * n / GRID_TOTAL_POS) if close > 0 else 0.0
+    down_px = R.round2(close * (1.0 - step_pct / 100.0))
+    up_px = R.round2(close * (1.0 + step_pct / 100.0))
+    review_date, _ = R.add_trading_days(date, GRID_REVIEW_D)
+
+    base_info.update({
+        "ok": True, "stage": "ok", "why": "",
+        "shares": shares, "amount": amount, "slot_pct": slot_pct,
+        "cost_pct": cost_pct, "net_step_pct": net_step_pct,
+        "up_steps": up_steps, "init_slots": init_slots,
+        "init_shares": init_shares, "init_amount": init_amount, "init_pct": init_pct,
+        "max_shares": max_shares, "max_amount": max_amount, "max_pos_pct": max_pos_pct,
+        "min_shares": 0, "min_capital": min_capital,
+        "down_px": down_px, "up_px": up_px,
+        "review_days": GRID_REVIEW_D, "review_date": review_date,
+        "per_amount": round(slot_amt, 2),
+    })
+    return base_info
+
+
 def build_pack_grid(bars: list[dict], name: str = "", code: str = "") -> dict:
-    """先跑 4 条初筛硬门槛；只有 all(gates) 通过，才计算网格参数。"""
+    """先跑 4 条初筛硬门槛；只有 all(gates) 通过，才计算 v3.12 自适应网格参数。"""
     n = len(bars)
     i = n - 1
     close = bars[i]["close"] if i >= 0 else 0.0
@@ -254,57 +371,39 @@ def build_pack_grid(bars: list[dict], name: str = "", code: str = "") -> dict:
     pk["screen"] = scr
     pk["gates"] = scr["gates"]
     if not scr["ok"]:
+        pk["stage"] = "screen"
         pk["why"] = scr["why"]
         return pk
 
-    vals = scr["vals"]
-    a = vals["atr"]
-    lo = R.round2(vals["low60"])
-    hi = R.round2(vals["high60"])
-    step = R.round2(GRID_STEP_K * a)
-    step_pct = round(step / close * 100.0, 2) if close > 0 else 0.0
-    cost_pct = float(vals.get("cost_pct") or 0.0)
-    net_step_pct = round(step_pct - cost_pct, 2)
-    # 策略层：单格扣费后净空间不足，不进入参数与回测
-    if net_step_pct < GRID_MIN_NET_STEP_PCT:
+    plan = compute_grid_plan(bars, i, code=code, budget=GRID_BUDGET,
+                             vals=scr["vals"], name=name)
+    if not plan.get("ok"):
         pk["stage"] = "strategy"
-        pk["why"] = (f"单格净空间 {net_step_pct:.2f}% 不足（需 ≥ {GRID_MIN_NET_STEP_PCT:g}%："
-                     f"步长 {step_pct:.2f}% − 单格成本 {cost_pct:.2f}%）")
-        pk.update({
-            "atr": a, "atr_pct": vals["atr_pct"], "lo": lo, "hi": hi,
-            "step": step, "step_pct": step_pct,
-            "cost_pct": cost_pct, "net_step_pct": net_step_pct,
-        })
+        pk["why"] = plan.get("why", "")
+        # 保留策略层计算出的中间量（如 lo/hi/N/步长），供页面说明原因与复核公式
+        for k in ("lo", "hi", "width", "w_atr_box", "box_pos", "n", "grid_n", "step",
+                  "step_pct", "cost_pct", "net_step_pct", "shares", "slot_amt", "atr",
+                  "atr_pct", "pos_pct"):
+            if k in plan:
+                pk[k] = plan[k]
         return pk
-    # 用最终显示的两位小数百分比反推首档触发价，保证卡片与 App 输入一致
-    down_px = R.round2(close * (1.0 - step_pct / 100.0))
-    up_px = R.round2(close * (1.0 + step_pct / 100.0))
-    sh = int(vals["shares"])
-    max_shares = sh * GRID_SLOTS
-    lot_shares = R.STAR_LOT if code.startswith("688") else R.LOT
-    min_capital = lot_shares * close / GRID_POS_PCT if close > 0 else 0.0
-    review_date, _ = R.add_trading_days(pk["date"], GRID_REVIEW_D)
+
+    vals = scr["vals"]
+    pk.update(plan)
     pk.update({
-        "atr": a, "atr_pct": vals["atr_pct"], "lo": lo, "hi": hi,
+        "lo": plan["lo"], "hi": plan["hi"],
         "w_atr": vals["w_atr"], "pos": vals["pos"], "amt60": vals["amt60"],
-        "step": step, "step_pct": step_pct, "base": close,
-        "cost_pct": cost_pct, "net_step_pct": net_step_pct,
-        "down_px": down_px, "up_px": up_px,
-        "shares": sh, "amount": R.round2(sh * close),
-        "pos_pct": GRID_POS_PCT * 100.0, "max_pos_pct": GRID_POS_PCT * 100.0 * GRID_SLOTS,
-        "lot_shares": lot_shares, "min_capital": round(min_capital, 2),
-        "per_amount": GRID_PER, "init_slots": GRID_INIT_SLOTS,
-        "init_pct": GRID_POS_PCT * 100.0 * GRID_INIT_SLOTS,
-        "init_shares": sh * GRID_INIT_SLOTS, "init_amount": R.round2(sh * GRID_INIT_SLOTS * close),
-        "max_lots": GRID_SLOTS, "max_shares": max_shares, "min_shares": 0,
-        "review_days": GRID_REVIEW_D, "review_date": review_date,
-        "budget": GRID_BUDGET,
+        "max_lots": plan["n"], "budget": GRID_BUDGET,
     })
     pk["ok"] = True
     return pk
 
 
 # ---------- 底座口径回测 ----------
+def _holdings(s: dict) -> int:
+    return sum(int(l["sh"]) for l in s["lots"])
+
+
 def _clone_state(s: dict) -> dict:
     return {
         "cash": s["cash"],
@@ -312,49 +411,57 @@ def _clone_state(s: dict) -> dict:
         "term": False,
         "reason": "",
         "end_d": "",
+        "term_side": "",
         "lots": copy.deepcopy(s["lots"]),
         "sh": s["sh"], "lo": s["lo"], "hi": s["hi"], "pct": s["pct"],
         "max_shares": s["max_shares"], "min_pos": s["min_pos"],
         "start_d": s.get("start_d", ""),
+        "n": s.get("n"), "init_slots": s.get("init_slots"),
+        "step_pct": s.get("step_pct"), "atr0": s.get("atr0"),
     }
 
 
-def _do_buy(s: dict, trig: float, j: int, date: str, fee: float,
+def _do_buy(s: dict, px: float, j: int, date: str, fee: float,
             sh: int, max_shares: int, new_orders: list[dict]) -> None:
-    if len(s["lots"]) * sh + sh > max_shares + 1e-9:
+    """触发一次买入：px = 触发时最新价（正常盘中=触发价；跳空开盘=开盘价）。"""
+    if _holdings(s) + sh > max_shares + 1e-9:
         s["term"] = True
         s["reason"] = "max_pos"
+        s["term_side"] = "down"
         s["end_d"] = date
         return
-    fill = _slip(trig, "buy")
+    fill = _slip(px, "buy")
     amount = fill * sh
     f = _comm(amount, fee)
     if s["cash"] + 1e-6 < amount + f:
         s["term"] = True
         s["reason"] = "fail_cash"
+        s["term_side"] = "fail"
         s["end_d"] = date
         return
     s["cash"] -= amount + f
     s["lots"].append({"sh": sh, "cost": amount + f, "bj": j, "buy_d": date, "buy_px": fill})
-    s["base"] = trig
+    s["base"] = px  # App 口径：触发后基准价 = 当时最新价（不是触发价）
     new_orders.append({"d": date, "side": "B", "kind": "grid", "amt": amount, "fee": f})
 
 
-def _do_sell(s: dict, trig: float, j: int, date: str, fee: float,
+def _do_sell(s: dict, px: float, j: int, date: str, fee: float,
              sh: int, min_pos: int, new_orders: list[dict], new_trades: list[dict]) -> None:
-    holdings = len(s["lots"]) * sh
+    holdings = _holdings(s)
     if holdings - sh < min_pos - 1e-9:
         s["term"] = True
         s["reason"] = "min_pos"
+        s["term_side"] = "up"
         s["end_d"] = date
         return
     idx = next((k for k, lot in enumerate(s["lots"]) if lot["bj"] < j), None)
     if idx is None:
         s["term"] = True
         s["reason"] = "fail_t1"
+        s["term_side"] = "fail"
         s["end_d"] = date
         return
-    fill = _slip(trig, "sell")
+    fill = _slip(px, "sell")
     amount = fill * sh
     f = _sell_fee(amount, fee)
     s["cash"] += amount - f
@@ -365,26 +472,27 @@ def _do_sell(s: dict, trig: float, j: int, date: str, fee: float,
         "d": date, "buy_d": lot["buy_d"], "sell_d": date, "net": profit,
         "ret": (profit / lot["cost"]) if lot["cost"] else 0.0,
     })
-    s["base"] = trig
+    s["base"] = px
 
 
 def _move_down(s: dict, target: float, lo: float, pct: float, j: int, date: str,
                fee: float, sh: int, max_shares: int,
                new_orders: list[dict], new_trades: list[dict]) -> None:
+    """向下移动：每触发一次基准价重置为当时最新价，再走满一个步长才会再触发。"""
     while not s["term"]:
         trig = R.round2(s["base"] * (1.0 - pct / 100.0))
         if trig <= 0 or trig <= lo + 1e-9:
             break
         if target <= trig + 1e-9:
-            prev = s["base"]
             _do_buy(s, trig, j, date, fee, sh, max_shares, new_orders)
-            if s["term"] or s["base"] >= prev - 1e-9:
+            if s["term"]:
                 break
         else:
             break
     if target < lo - 1e-9 and not s["term"]:
         s["term"] = True
         s["reason"] = "range"
+        s["term_side"] = "down"
         s["end_d"] = date
 
 
@@ -396,29 +504,55 @@ def _move_up(s: dict, target: float, hi: float, pct: float, j: int, date: str,
         if trig > hi + 1e-9:
             break
         if target >= trig - 1e-9:
-            prev = s["base"]
             _do_sell(s, trig, j, date, fee, sh, min_pos, new_orders, new_trades)
-            if s["term"] or s["base"] <= prev + 1e-9:
+            if s["term"]:
                 break
         else:
             break
     if target > hi + 1e-9 and not s["term"]:
         s["term"] = True
         s["reason"] = "range"
+        s["term_side"] = "up"
         s["end_d"] = date
 
 
 def _sim_day(start_state: dict, points: list[float], lo: float, hi: float, pct: float,
              j: int, date: str, fee: float, sh: int, max_shares: int, min_pos: int) -> tuple[dict, list, list]:
+    """单日两条日内路径模拟（开盘 -> 低/高 -> 高/低 -> 收盘）。
+
+    一创智富通口径：
+    - 开盘已在区间外：网格立即结束（不成交）；
+    - 开盘跳空越过触发价（但仍在区间内）：只按开盘最新价触发一次并重置基准，不做倍数委托；
+    - 盘中继续走出下一个完整步长才再触发；每次触发后基准价 = 当时最新价；
+    - 盘中越界 / 满仓再买 / 空仓再卖 / T+1 不可卖 / 资金不足均立即结束。
+    """
     s = _clone_state(start_state)
     new_orders: list[dict] = []
     new_trades: list[dict] = []
-    if points[0] < lo - 1e-9 or points[0] > hi + 1e-9:
+    if points[0] < lo - 1e-9:
         s["term"] = True
         s["reason"] = "range"
+        s["term_side"] = "down"
         s["end_d"] = date
         return s, new_orders, new_trades
-    cur = points[0]
+    if points[0] > hi + 1e-9:
+        s["term"] = True
+        s["reason"] = "range"
+        s["term_side"] = "up"
+        s["end_d"] = date
+        return s, new_orders, new_trades
+
+    open_px = points[0]
+    down_trig = R.round2(s["base"] * (1.0 - pct / 100.0))
+    up_trig = R.round2(s["base"] * (1.0 + pct / 100.0))
+    if down_trig > lo + 1e-9 and open_px <= down_trig + 1e-9:
+        _do_buy(s, open_px, j, date, fee, sh, max_shares, new_orders)
+    elif up_trig <= hi + 1e-9 and open_px >= up_trig - 1e-9:
+        _do_sell(s, open_px, j, date, fee, sh, min_pos, new_orders, new_trades)
+    if s["term"]:
+        return s, new_orders, new_trades
+
+    cur = open_px
     for target in points[1:]:
         if s["term"]:
             break
@@ -432,13 +566,20 @@ def _sim_day(start_state: dict, points: list[float], lo: float, hi: float, pct: 
 
 def review_grid(bars: list[dict], name: str = "", code: str = "",
                 fee: float = R.BASE_FEE, budget: float = GRID_BUDGET) -> dict:
-    """从 2023-01-03 起按筛选后的网格周期滚动回测（日线保守估算）。
+    """从 2023-01-03 起按 v3.12 自适应参数 + 续网状态机滚动回测（日线保守估算）。
 
-    规则：只有 pre-screen 通过的 T 日收盘才建网格并先买 2 格底仓（20%），
-    最多 3 格（30%）；净值以总资金为基准（每格 10%）。
-    之后按 App 底座运行：盘中触及区间外/最大持仓/最小底仓/除权/触发失败即结束；
-    结束不自动卖，回测按次日开盘人工清仓（含滑点与费用）；空仓后再等下一次筛选通过。
-    20 交易日只作人工复盘，不做强制清仓。
+    规则：
+    - 空仓且当日 4 门槛通过、策略层通过（箱宽≥5ATR、净空间≥0.5%、每笔≥1手）时，
+      按最新 120 日箱体生成新一轮参数，收盘买入初始底仓（init_slots 格，夹 2–floor(N/2)），
+      次日起网格生效；每轮内区间/步长/每笔股数固定。
+    - 触发后基准价 = 当时最新价；开盘跳空穿过多格只按开盘最新价成交一次并重置基准，不做倍数委托；
+      盘中继续走出一个完整步长才会再触发。越界/满仓再买/空仓再卖/除权/T+1/资金不足即结束。
+    - 结束不自动卖，回测按次日开盘人工清仓（含滑点与费用）。
+    - 续网状态机：上破/卖空结束→次日（清仓后）若门槛仍过按最新箱体滚动；
+      下破/满仓结束→收盘站回旧 lo 或冷却满 15 个交易日后重开；
+      除权→除权日不重开，次日重算；fail_t1/fail_cash→本轮结束、次日人工清仓，
+      回测按「人工核查一日后（T+2）」重新评估，生产环境需人工确认后再重跑。
+    - 20 交易日只作人工复盘，不做强制清仓。
     """
     n = len(bars)
     adx_ser = _adx_series(bars, GRID_ADX_N)
@@ -452,7 +593,9 @@ def review_grid(bars: list[dict], name: str = "", code: str = "",
         return {
             "n_pairs": 0, "n_buys": 0, "n_sells": 0, "win_rate": None, "avg_ret": None,
             "total_ret": 0.0, "max_dd": 0.0, "fees_total": 0.0, "orders_count": 0,
-            "cycles": 0, "term_reasons": {}, "daily": empty_daily,
+            "cycles": 0, "term_reasons": {}, "opens": 0, "renewals": 0,
+            "renew_after": {}, "cooldown_blocks": 0, "manual_pauses": 0,
+            "cycle_log": [], "daily": empty_daily, "periods": [],
         }
 
     idle_cash = float(budget)
@@ -462,21 +605,46 @@ def review_grid(bars: list[dict], name: str = "", code: str = "",
     trades: list[dict] = []
     term_reasons: dict[str, int] = {}
     cycles = 0
+    opens = 0
+    renewals = 0
+    renew_after: dict[str, int] = {}
+    cooldown_blocks = 0
+    cooldown: dict | None = None       # {"lo": 旧 lo, "start_j": 结束日索引, "start_d": 日期}
+    manual_pauses = 0
+    manual_pause_until = -1            # 触发失败后暂停到该索引（T+2 才重新评估）
+    last_term_key = ""
+    cycle_log: list[dict] = []
     dates: list[str] = []
     strat: list[float] = []
 
     def record_order(d: str, side: str, kind: str, amount: float, f: float) -> None:
         orders.append({"d": d, "side": side, "kind": kind, "amt": amount, "fee": f})
 
+    def finish_cycle(g: dict, end_date: str, key: str, side: str) -> None:
+        nonlocal cycles
+        cycles += 1
+        term_reasons[key] = term_reasons.get(key, 0) + 1
+        cycle_log.append({
+            "start_d": g.get("start_d", ""), "end_d": end_date, "reason": key, "side": side,
+            "lo": g.get("lo"), "hi": g.get("hi"), "n": g.get("n"),
+            "step_pct": g.get("step_pct", g.get("pct")), "init_slots": g.get("init_slots"),
+        })
+
     for j in range(start, n):
         b = bars[j]
         ended_today = False
+
+        # 下破/满仓冷却：收盘站回旧 lo 或满 15 个交易日即解除（当日收盘可重新评估）
+        if cooldown is not None:
+            elapsed = j - int(cooldown["start_j"])
+            if b["close"] >= float(cooldown["lo"]) - 1e-9 or elapsed >= GRID_COOLDOWN_D:
+                cooldown = None
 
         # 上一周期已失效：次日开盘人工清仓（App 不代卖）
         if pending_exit and grid is not None:
             lots = grid["lots"]
             if lots:
-                total_sh = sum(l["sh"] for l in lots)
+                total_sh = _holdings(grid)
                 fill = _slip(b["open"], "sell")
                 amount = fill * total_sh
                 f = _sell_fee(amount, fee)
@@ -490,16 +658,18 @@ def review_grid(bars: list[dict], name: str = "", code: str = "",
 
         if grid is not None:
             if b.get("ex_div"):
-                holdings = len(grid["lots"]) * grid["sh"]
+                holdings = _holdings(grid)
                 div = (b.get("div_cash") or 0.0) * holdings
                 if div:
                     grid["cash"] += div
                 grid["term"] = True
                 grid["reason"] = "ex_div"
                 grid["end_d"] = b["date"]
-                term_reasons["ex_div"] = term_reasons.get("ex_div", 0) + 1
-                cycles += 1
+                grid["term_side"] = "ex_div"
+                finish_cycle(grid, b["date"], "ex_div", "ex_div")
                 ended_today = True
+                last_term_key = "ex_div"
+                cooldown = None
                 if holdings > 0:
                     pending_exit = True
                 else:
@@ -512,8 +682,8 @@ def review_grid(bars: list[dict], name: str = "", code: str = "",
                                       j, b["date"], fee, grid["sh"], grid["max_shares"], grid["min_pos"])
                 sb, ob, tb = _sim_day(grid, path_b, grid["lo"], grid["hi"], grid["pct"],
                                       j, b["date"], fee, grid["sh"], grid["max_shares"], grid["min_pos"])
-                eqa = sa["cash"] + len(sa["lots"]) * grid["sh"] * b["close"]
-                eqb = sb["cash"] + len(sb["lots"]) * grid["sh"] * b["close"]
+                eqa = sa["cash"] + _holdings(sa) * b["close"]
+                eqb = sb["cash"] + _holdings(sb) * b["close"]
                 score_a = (round(eqa, 4), -1 if sa["term"] else 0)
                 score_b = (round(eqb, 4), -1 if sb["term"] else 0)
                 if score_a <= score_b:
@@ -525,57 +695,86 @@ def review_grid(bars: list[dict], name: str = "", code: str = "",
                 trades.extend(new_trades)
                 if grid["term"]:
                     why = grid["reason"]
-                    term_reasons[why] = term_reasons.get(why, 0) + 1
-                    cycles += 1
+                    side = grid.get("term_side") or ""
+                    if why == "range":
+                        key = "range_up" if side == "up" else "range_down"
+                        if not side:
+                            side = "up" if b["close"] > grid["hi"] else "down"
+                            key = "range_up" if side == "up" else "range_down"
+                    else:
+                        key = why
+                    finish_cycle(grid, b["date"], key, side)
                     ended_today = True
-                    if len(grid["lots"]) * grid["sh"] > 0:
+                    last_term_key = key
+                    if key in ("range_down", "max_pos"):
+                        cooldown = {"lo": grid["lo"], "start_j": j, "start_d": b["date"]}
+                    elif key in ("range_up", "min_pos", "ex_div"):
+                        cooldown = None
+                    if key in ("fail_t1", "fail_cash"):
+                        manual_pauses += 1
+                        manual_pause_until = j + 2
+                        cooldown = None
+                    holdings = _holdings(grid)
+                    if holdings > 0:
                         pending_exit = True
                     else:
                         idle_cash = grid["cash"]
                         grid = None
 
-        # 空仓：只有当天筛选全部通过才建新网格，且先买 2 格底仓（20%）
-        if grid is None and not ended_today and j < n - 1:
+        # 空仓：满足门槛、不在冷却/暂停中，才按最新 120 日箱体建新网
+        if grid is None and not ended_today and j >= manual_pause_until and j < n - 1:
             scr = screen_grid_at(bars, j, name, code, adx14=adx_ser[j])
-            if scr["ok"]:
-                vals = scr["vals"]
-                sh = int(vals["shares"])
-                close = b["close"]
-                step_pct_j = round(R.round2(GRID_STEP_K * vals["atr"]) / close * 100.0, 2)
-                net_step_j = step_pct_j - float(vals.get("cost_pct") or 0.0)
-                if sh > 0 and net_step_j >= GRID_MIN_NET_STEP_PCT:
+            pl = compute_grid_plan(bars, j, code=code, budget=budget,
+                                   vals=scr["vals"], name=name) if scr["ok"] else None
+            if pl is not None and pl.get("ok"):
+                if cooldown is not None:
+                    cooldown_blocks += 1
+                else:
+                    close = b["close"]
                     buy_px = _slip(close, "buy")
-                    init_sh = sh * GRID_INIT_SLOTS
+                    init_sh = pl["shares"] * pl["init_slots"]
                     amount = buy_px * init_sh
                     f = _comm(amount, fee)
                     if idle_cash + 1e-6 >= amount + f:
                         idle_cash -= amount + f
                         record_order(b["date"], "B", "setup", amount, f)
-                        per_lot_cost = (amount + f) / GRID_INIT_SLOTS
+                        per_lot_cost = (amount + f) / pl["init_slots"]
                         init_lots = [
-                            {"sh": sh, "cost": per_lot_cost, "bj": j,
+                            {"sh": pl["shares"], "cost": per_lot_cost, "bj": j,
                              "buy_d": b["date"], "buy_px": buy_px}
-                            for _ in range(GRID_INIT_SLOTS)
+                            for _ in range(pl["init_slots"])
                         ]
                         grid = {
                             "cash": idle_cash,
                             "lots": init_lots,
                             "base": close,
-                            "lo": R.round2(vals["low60"]),
-                            "hi": R.round2(vals["high60"]),
-                            "pct": round(R.round2(GRID_STEP_K * vals["atr"]) / close * 100.0, 2),
-                            "sh": sh,
-                            "max_shares": sh * GRID_SLOTS,
+                            "lo": pl["lo"],
+                            "hi": pl["hi"],
+                            "pct": pl["step_pct"],
+                            "sh": pl["shares"],
+                            "max_shares": pl["max_shares"],
                             "min_pos": 0,
+                            "n": pl["n"],
+                            "init_slots": pl["init_slots"],
+                            "step_pct": pl["step_pct"],
                             "start_d": b["date"],
                             "term": False,
                             "reason": "",
                             "end_d": "",
+                            "term_side": "",
+                            "atr0": pl["atr"],
                         }
                         idle_cash = 0.0
+                        if opens > 0:
+                            renewals += 1
+                            if last_term_key:
+                                renew_after[last_term_key] = renew_after.get(last_term_key, 0) + 1
+                        opens += 1
+                        last_term_key = ""
+                        cooldown = None
 
         if grid is not None:
-            eq = grid["cash"] + len(grid["lots"]) * grid["sh"] * b["close"]
+            eq = grid["cash"] + _holdings(grid) * b["close"]
         else:
             eq = idle_cash
         dates.append(b["date"])
@@ -587,7 +786,6 @@ def review_grid(bars: list[dict], name: str = "", code: str = "",
     win_rate = (wins / len(trades)) if trades else None
     avg_ret = mean(t["ret"] for t in trades) if trades else None
     fees_total = sum(o["fee"] for o in orders)
-    by_date_strat = {d: s for d, s in zip(dates, strat_vals)}
     # 与 bars[start:] 对齐（日期一一对应，无需补洞）
     bench = M._bench_daily(bars, start)
     px = [R.round2(b["close"]) for b in bars[start:]]
@@ -611,6 +809,12 @@ def review_grid(bars: list[dict], name: str = "", code: str = "",
         "orders_count": len(orders),
         "cycles": cycles,
         "term_reasons": term_reasons,
+        "opens": opens,
+        "renewals": renewals,
+        "renew_after": renew_after,
+        "cooldown_blocks": cooldown_blocks,
+        "manual_pauses": manual_pauses,
+        "cycle_log": cycle_log,
         "daily": daily,
         "periods": [],
     }

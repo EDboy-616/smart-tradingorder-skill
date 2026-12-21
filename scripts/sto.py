@@ -1,8 +1,9 @@
 """智能交易推荐单 · 命令行入口。
 
 线路 2（默认，一次性条件单）：低吸买卡 + 保护卖卡，输出双卡合订底稿 + 客户版。
-线路 1（--line 1，网格交易）：先过 4 条初筛硬门槛，通过才计算网格参数，输出单张网格交易参数包
-（含收益曲线、回测结果、手续费）。
+线路 1（--line 1，网格交易）：先过 4 条初筛硬门槛，通过后按 v3.12 自适应等比网格
+（120 日箱体 / 1×ATR 步长 / 6–10 格 / 动态底仓）计算参数，并用底座口径 + 滚动续网状态机回测，
+输出单张网格交易参数包（含价位阶梯、参数来源与续网规则、收益曲线、回测结果、手续费）。
 
 用法：
   python sto.py 600519
@@ -13,6 +14,7 @@
 
 流程：解析代码/名称 -> 拉日线（不复权）-> 策略卡 + 回测 -> 填模板 -> 写 HTML（线路2 写 2 张；线路1 只写 1 张网格交易参数包）。
 同一交易日、同一只票重复运行，输出文件逐字节一致。
+v3.12.0：线路 1 自适应等比网格 + 滚动续网；线路 1 只保留单张网格参数包，不再输出客户版。
 """
 from __future__ import annotations
 
@@ -153,10 +155,13 @@ def run_grid(query: str, out_dir: str, history_start: str = sto_fetch.HISTORY_ST
     if pk.get("ok"):
         res["params"] = {
             k: pk.get(k) for k in (
-                "base", "lo", "hi", "step", "step_pct", "cost_pct", "net_step_pct",
-                "down_px", "up_px", "pos_pct", "init_pct", "init_slots", "max_pos_pct",
-                "lot_shares", "min_capital", "shares", "amount",
-                "init_shares", "init_amount", "max_lots", "max_shares", "min_shares",
+                "base", "lo", "hi", "width", "w_atr_box", "box_pos", "box_n",
+                "n", "grid_n", "n_raw", "max_lots",
+                "atr", "atr_pct", "step", "step_pct", "slot_amt", "per_amount",
+                "pos_pct", "slot_pct", "shares", "amount", "cost_pct", "net_step_pct",
+                "up_steps", "init_slots", "init_shares", "init_amount", "init_pct",
+                "max_shares", "max_amount", "max_pos_pct", "min_shares",
+                "lot_shares", "min_capital", "down_px", "up_px",
                 "review_days", "review_date", "budget",
             )
         }
@@ -164,7 +169,9 @@ def run_grid(query: str, out_dir: str, history_start: str = sto_fetch.HISTORY_ST
         res["review"] = {
             k: rv.get(k) for k in (
                 "n_pairs", "n_buys", "n_sells", "win_rate", "avg_ret",
-                "total_ret", "max_dd", "fees_total", "orders_count", "cycles", "term_reasons",
+                "total_ret", "max_dd", "fees_total", "orders_count",
+                "cycles", "term_reasons", "opens", "renewals", "renew_after",
+                "cooldown_blocks", "manual_pauses", "cycle_log",
             )
         }
     return res
@@ -234,16 +241,20 @@ def main(argv: list[str] | None = None) -> int:
         if sc.get("ok") and rg.get("params"):
             print(f"  [初筛] {ok_n}/{len(gates)} 通过 → 进入网格参数计算")
             p = rg["params"]
-            print(f"    基准 {p['base']:.2f} · 区间 {p['lo']:.2f}–{p['hi']:.2f} · 每涨跌 {p['step_pct']:.2f}%（扣费后净空间 {p['net_step_pct']:.2f}%）· "
-                  f"每格 {p['pos_pct']:g}% 总资金 · 初始 {p['init_slots']} 格（{p['init_pct']:g}%）· 最大 {p['max_lots']} 格（{p['max_pos_pct']:g}%）· "
-                  f"复盘 {p['review_date']}")
-            print(f"    示例 50 万：每格 {p['shares']:,} 股（约 {p['amount']:,.0f} 元）· 初始 {p['init_shares']:,} 股 · 最大 {p['max_shares']:,} 股")
+            print(f"    基准 {p['base']:.2f} · 120日箱体 {p['lo']:.2f}–{p['hi']:.2f}（{p['w_atr_box']:.1f}×ATR）· "
+                  f"N={p['n']} 格 · 每涨跌 {p['step_pct']:.2f}%（{p['step']:.2f} 元，扣费净空间 {p['net_step_pct']:.2f}%）")
+            print(f"    50 万示例：每格预算 {p['per_amount']:,.0f} 元 → 每笔 {p['shares']:,} 股（{p['amount']:,.0f} 元，占 {p['slot_pct']:.2f}%）· "
+                  f"初始 {p['init_slots']} 格/{p['init_shares']:,} 股（{p['init_pct']:.2f}%）· "
+                  f"最大 {p['n']} 格/{p['max_shares']:,} 股（{p['max_pos_pct']:.2f}%）· 复盘 {p['review_date']}")
             r = rg["review"]
             wr = f"{r['win_rate'] * 100:.1f}%" if r.get("win_rate") is not None else "—"
             av = f"{r['avg_ret'] * 100:+.2f}%" if r.get("avg_ret") is not None else "—"
+            terms = " / ".join(f"{k} {v}" for k, v in sorted((r.get("term_reasons") or {}).items())) or "—"
             print(f"    回测：{r['cycles']} 轮 / {r['n_pairs']} 对 / 配对胜率 {wr} / 平均每对 {av} / "
                   f"总收益 {r['total_ret'] * 100:+.2f}% / 最大回撤 {r['max_dd'] * 100:.1f}% / "
                   f"手续费 {r['fees_total']:,.0f} 元（{r['orders_count']} 笔）")
+            print(f"    续网：重开 {r['renewals']} 次 · 结束原因 {terms} · 冷却拦截 {r['cooldown_blocks']} 日 · "
+                  f"失败暂停 {r['manual_pauses']} 次 · 复盘 {p['review_days']} 交易日")
         elif sc.get("ok"):
             print(f"  [初筛] {ok_n}/{len(gates)} 通过 → [策略层] 不生成网格参数 · {rg.get('why', '')}")
         else:

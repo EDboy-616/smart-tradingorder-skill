@@ -70,38 +70,53 @@ def _hero(pk: dict) -> str:
     lo, hi = float(pk["lo"]), float(pk["hi"])
     step_pct = float(pk["step_pct"])
     step = float(pk["step"])
-    pos_pct = float(pk.get("pos_pct") or 10.0)
-    max_pos_pct = float(pk.get("max_pos_pct") or 30.0)
-    init_pct = float(pk.get("init_pct") or 20.0)
+    n = int(pk.get("n") or pk.get("max_lots") or 10)
+    shares = int(pk.get("shares") or 0)
+    amount = float(pk.get("amount") or 0.0)
+    slot_pct = float(pk.get("slot_pct") or 0.0)
     init_slots = int(pk.get("init_slots") or 2)
-    max_lots = int(pk.get("max_lots") or 3)
+    init_shares = int(pk.get("init_shares") or 0)
+    init_pct = float(pk.get("init_pct") or 0.0)
+    init_amount = float(pk.get("init_amount") or 0.0)
+    max_shares = int(pk.get("max_shares") or 0)
+    max_pos_pct = float(pk.get("max_pos_pct") or 0.0)
+    net_step = float(pk.get("net_step_pct") or 0.0)
+    w_atr_box = float(pk.get("w_atr_box") or 0.0)
+    box_pos = float(pk.get("box_pos") or 0.0)
     date = pk.get("date", "")
     gates = pk.get("gates") or []
     kicker = f'网格交易参数包 · {date}'
-    sub = f'{len(gates)} 条硬门槛全部通过 ｜ 数据截至 {date} 收盘'
+    sub = (f'{len(gates)} 条硬门槛全部通过 ｜ 120 日箱体 N={n} 格 ｜ 步长 = 1×ATR20 ｜ '
+           f'数据截至 {date} 收盘')
     band = (
         '<div class="param-band rv stag">'
-        f'<div class="pb hi"><div class="k">初始基准价</div><div class="v">{base:.2f}</div><div class="x">T 日收盘</div></div>'
-        f'<div class="pb"><div class="k">价格区间</div><div class="v">{lo:.2f}–{hi:.2f}</div><div class="x">近 60 日高低</div></div>'
-        f'<div class="pb red"><div class="k">每涨 / 每跌</div><div class="v">{step_pct:.2f}<small>%</small></div><div class="x">{step:.2f} 元</div></div>'
-        f'<div class="pb green"><div class="k">每笔委托</div><div class="v">{pos_pct:g}<small>%</small></div><div class="x">总资金 · 1 格</div></div>'
-        f'<div class="pb"><div class="k">初始底仓 / 最大持仓</div><div class="v">{init_pct:g}% / {max_pos_pct:g}%</div>'
-        f'<div class="x"><b>先买 {init_slots} 格</b> · {max_lots} 格封顶</div></div>'
+        f'<div class="pb hi"><div class="k">初始基准价</div><div class="v">{base:.2f}</div>'
+        f'<div class="x">T 日收盘 · 区间位置 {box_pos * 100:.0f}%</div></div>'
+        f'<div class="pb"><div class="k">价格区间</div><div class="v">{lo:.2f}–{hi:.2f}</div>'
+        f'<div class="x">近 120 日 · {w_atr_box:.1f}×ATR · {n} 格</div></div>'
+        f'<div class="pb red"><div class="k">每涨 / 每跌</div><div class="v">{step_pct:.2f}<small>%</small></div>'
+        f'<div class="x">{step:.2f} 元 · 扣费净空间 {net_step:.2f}%</div></div>'
+        f'<div class="pb green"><div class="k">每笔委托</div><div class="v">{shares:,}<small>股</small></div>'
+        f'<div class="x">约 {amount / 10000:.2f} 万 · 占总资金 {slot_pct:.2f}%</div></div>'
+        f'<div class="pb"><div class="k">初始底仓 / 最大持仓</div>'
+        f'<div class="v">{init_slots} / {n}<small>格</small></div>'
+        f'<div class="x">先买 <b>{init_shares:,} 股</b>（{init_pct:.2f}%）· 最多 {max_shares:,} 股（{max_pos_pct:.2f}%）</div></div>'
         f'<div class="pb review"><div class="k">复盘日</div><div class="v">{_esc(pk["review_date"])}</div>'
-        f'<div class="x">人工复核 · 单票上限 {max_pos_pct:g}%</div></div>'
+        f'<div class="x">20 个交易日后人工复盘 · 单票上限 {max_pos_pct:.2f}%</div></div>'
         '</div>'
     )
     callout = (
         '<div class="callout rv"><span class="pdot"></span><div><b>关键提醒</b>　'
-        f'<mark>先买 {init_slots} 格底仓</mark>再挂网格；<mark>失败即结束开关必须打开</mark>；'
-        '失效后 App 不代卖，需<mark>次日开盘人工清仓</mark>。</div></div>'
+        f'<mark>先买 {init_slots} 格底仓（{init_shares:,} 股，约 {init_amount / 10000:.2f} 万）</mark>再挂网格；'
+        '<mark>失败即结束开关必须打开</mark>；区间 / 步长 / 每笔股数本轮固定，'
+        '触发后<mark>基准价随当时最新价自动推进</mark>；失效后 App 不代卖，需<mark>次日开盘人工清仓</mark>。</div></div>'
     )
     return (
         '<div class="hero">'
         f'<div><div class="kicker">{_esc(kicker)}</div>'
         f'<h1>{_esc(pk.get("name", ""))}<small>{_esc(pk.get("code", ""))}</small></h1>'
         f'<div class="sub">{_esc(sub)}</div></div>'
-        f'<div class="badge"><i></i>先买 {init_slots} 格底仓 → 再挂网格</div>'
+        f'<div class="badge"><i></i>先买 {init_slots} 格（{init_shares:,} 股）→ 再挂网格</div>'
         '</div>'
         + band + callout
     )
@@ -128,7 +143,7 @@ def _gate_panel(pk: dict) -> str:
     if vals.get("w_atr") is not None:
         adx_txt = f'{vals["adx14"]:.1f}' if vals.get("adx14") is not None else "—"
         refnote = (
-            f'<div class="refnote">参考（不参与门槛）　区间 {float(vals.get("w_atr") or 0):.1f}×ATR · '
+            f'<div class="refnote">参考（不参与门槛）　60日区间 {float(vals.get("w_atr") or 0):.1f}×ATR · '
             f'位置 {float(vals.get("pos") or 0) * 100:.0f}% · ADX {adx_txt} · '
             f'60日 {float(vals.get("ret60") or 0) * 100:+.1f}% · 穿越 MA20 {int(vals.get("crosses") or 0)} 次</div>'
         )
@@ -149,30 +164,49 @@ def _path_panel(pk: dict) -> str:
     lo, hi = float(pk["lo"]), float(pk["hi"])
     base = float(pk["base"])
     step_pct = float(pk["step_pct"])
-    pos_pct = float(pk.get("pos_pct") or 10.0)
-    max_pos_pct = float(pk.get("max_pos_pct") or 30.0)
-    init_pct = float(pk.get("init_pct") or 20.0)
+    step = float(pk["step"])
+    n = int(pk.get("n") or pk.get("max_lots") or 10)
+    shares = int(pk.get("shares") or 0)
+    amount = float(pk.get("amount") or 0.0)
+    slot_pct = float(pk.get("slot_pct") or 0.0)
+    per_amount = float(pk.get("per_amount") or pk.get("slot_amt") or 0.0)
     init_slots = int(pk.get("init_slots") or 2)
-    max_lots = int(pk.get("max_lots") or 3)
+    init_shares = int(pk.get("init_shares") or 0)
+    init_amount = float(pk.get("init_amount") or 0.0)
+    init_pct = float(pk.get("init_pct") or 0.0)
+    max_shares = int(pk.get("max_shares") or 0)
+    max_pos_pct = float(pk.get("max_pos_pct") or 0.0)
     lot_shares = int(pk.get("lot_shares") or 100)
     min_cap = float(pk.get("min_capital") or 0.0)
     net_step = float(pk.get("net_step_pct") or 0.0)
-    min_cap_txt = f'买满 1 手所需总资金约 {min_cap / 10000:.1f} 万' if min_cap > 0 else '按账户总资金折算股数'
+    code = str(pk.get("code") or "")
+    min_unit = f'{lot_shares} 股' if code.startswith("688") else '1 手'
+    min_cap_txt = (f'满足每格至少 {min_unit}所需总资金约 {min_cap / 10000:.2f} 万'
+                   if min_cap > 0 else '按账户总资金折算股数')
+    if code.startswith("688"):
+        share_formula = f'每格预算 ÷ 基准价，取整且 ≥ {lot_shares} 股 = {shares:,} 股'
+    else:
+        share_formula = f'floor(每格预算 ÷ 基准价 ÷ 100) × 100 = {shares:,} 股'
     steps = (
         '<div class="steps stag-in">'
         '<div class="step"><span class="n">1</span><h3>先买底仓 <em>必做</em></h3>'
-        f'<p><b>先买 {init_slots} 格底仓（总资金 {init_pct:g}%）</b>；每格 {pos_pct:g}%，股数 = 总资金 × {pos_pct:g}% ÷ 基准价，向下取整到 1 手（{lot_shares} 股）；{min_cap_txt}。</p></div>'
+        f'<p><b>先买 {init_slots} 格底仓 = {init_shares:,} 股（约 {init_amount / 10000:.2f} 万，'
+        f'占总资金 {init_pct:.2f}%）</b>；每格预算 = 总资金 × 30% ÷ {n} 格 = {per_amount / 10000:.2f} 万（50 万示例），'
+        f'{share_formula}（约 {amount / 10000:.2f} 万，实际 {slot_pct:.2f}%）；{min_cap_txt}。</p></div>'
         '<div class="step"><span class="n">2</span><h3>设置网格</h3>'
-        f'<p><b>交易 → 智能交易 → 网格交易</b><br>区间 {lo:.2f}–{hi:.2f} ｜ 基准 {base:.2f} ｜ 步长 {step_pct:.2f}%（扣费后净空间 {net_step:.2f}%）<br>'
-        f'每笔 {pos_pct:g}% 仓位 · 最大 {max_lots} 格（{max_pos_pct:g}%）/ 最小 0 · 限价 · 失败即结束开启</p></div>'
+        f'<p><b>交易 → 智能交易 → 网格交易</b><br>区间 {lo:.2f}–{hi:.2f} ｜ 基准 {base:.2f} ｜ '
+        f'步长 {step_pct:.2f}%（{step:.2f} 元，扣费净空间 {net_step:.2f}%）<br>'
+        f'每笔 {shares:,} 股（约 {amount / 10000:.2f} 万）· 最大 {n} 格（{max_shares:,} 股 / {max_pos_pct:.2f}%）'
+        f' / 最小 0 股 · 限价 · 失败即结束开启</p></div>'
         '<div class="step"><span class="n">3</span><h3>复盘 <em>人工</em></h3>'
-        f'<p><b>{_esc(pk["review_date"])}</b>；不设截止日期，App 不自动到期。</p></div>'
+        f'<p><b>{_esc(pk["review_date"])}</b>（20 个交易日后）；先看 ATR20 是否相对建网时偏离 ±40%，'
+        '再按续网规则检查；不设截止日期，App 不自动到期。</p></div>'
         '</div>'
     )
     stop = (
         '<div class="stopline"><span class="lab">会提前结束</span><span>'
-        f'跌破 <b>{lo:.2f}</b> / 涨破 <b>{hi:.2f}</b>　·　持仓满 <b>{max_lots} 格（{max_pos_pct:g}% 仓位）</b>或不足 1 格　·　'
-        '除权除息 / 委托失败　·　失效后次日开盘人工清仓</span></div>'
+        f'跌破 <b>{lo:.2f}</b> / 涨破 <b>{hi:.2f}</b>　·　持仓满 <b>{n} 格（{max_shares:,} 股 / {max_pos_pct:.2f}%）</b>'
+        '或空仓再卖　·　除权除息 / 委托失败　·　失效后次日开盘人工清仓</span></div>'
     )
     return (
         '<div class="panel rv"><div class="sechead"><span class="num">02</span><h2>照着这 3 步设</h2></div>'
@@ -180,10 +214,135 @@ def _path_panel(pk: dict) -> str:
     )
 
 
+def _ladder_rows(prices: list[float], base: float, side: str) -> str:
+    if not prices:
+        return ('<div class="lad-empty">'
+                + ('现价贴近上沿，上方暂无可挂卖出档' if side == "sell" else '现价贴近下沿，下方暂无可挂买入档')
+                + '</div>')
+    rows = []
+    for k, px in enumerate(prices, 1):
+        pct = (px / base - 1.0) * 100.0
+        sign = "+" if pct > 0 else ("−" if pct < 0 else "")
+        idx = f'{k} 档' if side == "sell" else f'−{k} 档'
+        rows.append(
+            f'<div class="lad-row"><span class="k">{idx}</span><b>{px:.2f}</b>'
+            f'<span class="p">{sign}{abs(pct):.2f}%</span></div>'
+        )
+    return ''.join(rows)
+
+
+def _ladder_and_rules(pk: dict) -> str:
+    """03 价位阶梯（按初始基准与步长等比推算，受区间约束）+ 参数来源与续网规则。"""
+    base = float(pk["base"])
+    lo, hi = float(pk["lo"]), float(pk["hi"])
+    step_pct = float(pk["step_pct"])
+    step = float(pk["step"])
+    atr = float(pk.get("atr") or 0.0)
+    atr_pct = float(pk.get("atr_pct") or 0.0)
+    width = float(pk.get("width") or (hi - lo))
+    w_atr_box = float(pk.get("w_atr_box") or 0.0)
+    n = int(pk.get("n") or pk.get("max_lots") or 10)
+    n_raw = float(pk.get("n_raw") or 0.0)
+    up_steps = int(pk.get("up_steps") or 0)
+    shares = int(pk.get("shares") or 0)
+    amount = float(pk.get("amount") or 0.0)
+    slot_amt = float(pk.get("slot_amt") or pk.get("per_amount") or 0.0)
+    slot_pct = float(pk.get("slot_pct") or 0.0)
+    cost_pct = float(pk.get("cost_pct") or 0.0)
+    net_step = float(pk.get("net_step_pct") or 0.0)
+    init_slots = int(pk.get("init_slots") or 2)
+    init_shares = int(pk.get("init_shares") or 0)
+    init_amount = float(pk.get("init_amount") or 0.0)
+    init_pct = float(pk.get("init_pct") or 0.0)
+    max_shares = int(pk.get("max_shares") or 0)
+    max_amount = float(pk.get("max_amount") or 0.0)
+    max_pos_pct = float(pk.get("max_pos_pct") or 0.0)
+    min_cap = float(pk.get("min_capital") or 0.0)
+    review_date = pk.get("review_date", "")
+
+    up: list[float] = []
+    px = base
+    for _ in range(max(n, 1)):
+        px = R.round2(px * (1.0 + step_pct / 100.0))
+        if px > hi + 1e-9:
+            break
+        up.append(px)
+    down: list[float] = []
+    px = base
+    for _ in range(max(n, 1)):
+        px = R.round2(px * (1.0 - step_pct / 100.0))
+        if px < lo - 1e-9:
+            break
+        down.append(px)
+    while len(up) + len(down) > max(n, 1):
+        if len(down) >= len(up):
+            down.pop()
+        else:
+            up.pop()
+
+    lad = (
+        '<div class="ladder stag-in">'
+        f'<div class="lad-base"><span>初始基准价</span><b>{base:.2f}</b>'
+        f'<em>T 日收盘 · 区间 {lo:.2f}–{hi:.2f}（{w_atr_box:.1f}×ATR20）</em></div>'
+        '<div class="lad-cols">'
+        f'<div class="lad-col buy"><div class="lad-head">向下买入档 <span>每档 {shares:,} 股 ≈ {amount / 10000:.2f} 万</span></div>'
+        f'{_ladder_rows(down, base, "buy")}</div>'
+        f'<div class="lad-col sell"><div class="lad-head">向上卖出档 <span>每档 {shares:,} 股 ≈ {amount / 10000:.2f} 万</span></div>'
+        f'{_ladder_rows(up, base, "sell")}</div>'
+        '</div>'
+        f'<div class="lad-note">首轮参考档位：按初始基准 {base:.2f} 与步长 {step_pct:.2f}% 等比推算，受区间 '
+        f'{lo:.2f}–{hi:.2f} 约束，共展示 {len(up) + len(down)} 个非基准档（上限 N={n}）。'
+        '触发后 App 会以<strong>当时最新价</strong>重置基准，下一档按同一步长% 重新推算；区间外不再挂单，'
+        '开盘跳空越过触发价只按开盘最新价触发一次。</div>'
+        '</div>'
+    )
+    left_items = [
+        f'<li><b>120 日箱体</b>：最低 {lo:.2f} / 最高 {hi:.2f}，宽 {width:.2f} 元（{w_atr_box:.1f}×ATR20，需 ≥ 5×ATR）</li>',
+        f'<li><b>步长</b>：ATR20 {atr:.3f} 元（{atr_pct:.2f}%）→ 取两位小数 {step:.2f} 元 = {step_pct:.2f}%；'
+        f'扣双边成本 {cost_pct:.2f}% 后净空间 {net_step:.2f}%（需 ≥ 0.50%）</li>',
+        f'<li><b>格数</b>：N = clamp(round(箱宽/ATR20 = {n_raw:.2f}), 6, 10) = {n} 格；'
+        f'每格预算 = 总资金×30%÷{n} = {slot_amt / 10000:.2f} 万（50 万示例，名义 {R.round2(30.0 / n):.2f}%）</li>',
+        f'<li><b>每笔股数</b>：按基准价 {base:.2f} 向下取整 = {shares:,} 股（约 {amount / 10000:.2f} 万，'
+        f'占 50 万 {slot_pct:.2f}%）；买满 1 格最小股数所需总资金约 {min_cap / 10000:.2f} 万</li>',
+        f'<li><b>初始底仓 / 上限</b>：现价距上沿约 {up_steps} 个步长，夹在 2–floor(N/2) → {init_slots} 格 = '
+        f'{init_shares:,} 股（{init_amount / 10000:.2f} 万，{init_pct:.2f}%）；最大 {n} 格 = {max_shares:,} 股'
+        f'（{max_amount / 10000:.2f} 万，{max_pos_pct:.2f}%）；最小 0 股</li>',
+        '<li><b>执行时序</b>：已有底仓 → T+1 盘前按 T 收盘参数建网；空仓 → T+1 收盘前买底仓，T+1 收盘后重算，'
+        'T+2 盘前建网；参数仅信号日下一交易日有效</li>',
+    ]
+    right_items = [
+        '<li><b>上破 / 卖空结束</b>：次日清仓后若 4 条硬门槛仍过，按最新 120 日箱体滚动重开</li>',
+        '<li><b>下破 / 满仓结束</b>：收盘站回旧下沿或冷却满 15 个交易日后重开</li>',
+        '<li><b>除权除息</b>：除权日不自动重开，次日按新价重算</li>',
+        '<li><b>委托失败</b>（T+1 不可卖 / 资金不足）：本轮结束，暂停自动续网，人工核查后再重跑</li>',
+        f'<li><b>人工复盘</b>：{_esc(review_date)}（20 个交易日后）；ATR20 相对建网时 ±40% 仅提示、不撤网，'
+        '一轮运行中区间 / 步长 / 格数固定</li>',
+        '<li><b>失效处理</b>：App 不代卖，次日开盘人工清仓；盘中只把基准价更新为触发时最新价</li>',
+    ]
+    rules = (
+        '<div class="rules stag-in">'
+        '<div class="rule-card"><h3>参数生成（T 日收盘）</h3><ul>'
+        + ''.join(left_items) + '</ul></div>'
+        '<div class="rule-card"><h3>续网与复盘（盘后更新）</h3><ul>'
+        + ''.join(right_items) + '</ul></div>'
+        '</div>'
+    )
+    return (
+        '<div class="panel rv"><div class="sechead"><span class="num">03</span>'
+        '<h2>价位阶梯 &amp; 参数来源 / 续网规则</h2>'
+        '<span class="hint">图解 · 非逐笔委托指令</span></div>'
+        + lad + rules + '</div>'
+    )
+
+
 def _fee_block(pk: dict, view: dict, max_fee: float) -> str:
     tiers = (("万 1", True), ("万 2", False), ("万 3", False), ("万 5", False))
     fees = view.get("fees") or [0.0, 0.0, 0.0, 0.0]
-    pos_pct = float(pk.get("pos_pct") or 10.0)
+    n = int(pk.get("n") or pk.get("max_lots") or 10)
+    per_amount = float(pk.get("per_amount") or pk.get("slot_amt") or 0.0)
+    shares = int(pk.get("shares") or 0)
+    amount = float(pk.get("amount") or 0.0)
+    slot_pct = float(pk.get("slot_pct") or 0.0)
     rows = []
     for i, (nm, hl) in enumerate(tiers):
         c = float(fees[i] or 0.0)
@@ -197,10 +356,12 @@ def _fee_block(pk: dict, view: dict, max_fee: float) -> str:
         )
     return (
         '<div class="fee-block">'
-        f'<div class="fee-head"><span>累计手续费占单格仓位</span><span id="feesub">{_esc(view["fee_sub"])}</span></div>'
+        f'<div class="fee-head"><span>累计手续费占单格预算（总资金 30%÷{n} 格）</span><span id="feesub">{_esc(view["fee_sub"])}</span></div>'
         f'<div class="fee-grid stag-in">{"".join(rows)}</div>'
-        f'<div class="fee-note">单格仓位 = 总资金 {pos_pct:g}% · 含双边佣金、印花税 0.05%、最低 5 元 ｜ 万 5 比 万 1 多花 '
-        f'<b id="feediff" style="color:var(--red)">{float(view["fees_diff"]):.2f}</b>% 单格本金</div>'
+        f'<div class="fee-note">单格预算 = 总资金 30%÷{n} 格 = {per_amount / 10000:.2f} 万（50 万示例）；'
+        f'按基准价取整后每笔 {shares:,} 股 ≈ {amount / 10000:.2f} 万，实际占 50 万 {slot_pct:.2f}% ｜ '
+        '含双边佣金、印花税 0.05%、最低 5 元 ｜ 万 5 比 万 1 多花 '
+        f'<b id="feediff" style="color:var(--red)">{float(view["fees_diff"]):.2f}</b>% 单格预算</div>'
         '</div>'
     )
 
@@ -412,8 +573,8 @@ def _period_views(pk: dict, rv: dict) -> dict:
         if y not in years:
             years.append(y)
     keys = [("all", "全部")] + [(y, y) for y in years]
-    # 手续费统一换算成「占单格仓位（总资金 10%）的百分比」，不绑定固定本金
-    unit_cap = float(pk.get("per_amount") or 50000.0)
+    # 手续费统一换算成「占单格预算（总资金 30%÷N 格）的百分比」，不绑定固定本金
+    unit_cap = float(pk.get("per_amount") or pk.get("slot_amt") or 15000.0)
     rates = (0.0001, 0.0002, 0.0003, 0.0005)
     out: dict = {}
     for key, label in keys:
@@ -485,10 +646,10 @@ def _period_views(pk: dict, rv: dict) -> dict:
 def _backtest_panel(pk: dict, rv: dict) -> tuple[str, dict | None]:
     daily = rv.get("daily") if rv else None
     if not daily or not daily.get("dates"):
-        return '<div class="panel rv"><div class="sechead"><span class="num">03</span><h2>回测与费用</h2></div><div class="fee-note">样本期内暂无可用日线序列</div></div>', None
+        return '<div class="panel rv"><div class="sechead"><span class="num">04</span><h2>回测与费用</h2></div><div class="fee-note">样本期内暂无可用日线序列</div></div>', None
     views = _period_views(pk, rv)
     if not views:
-        return '<div class="panel rv"><div class="sechead"><span class="num">03</span><h2>回测与费用</h2></div><div class="fee-note">样本期内暂无可用日线序列</div></div>', None
+        return '<div class="panel rv"><div class="sechead"><span class="num">04</span><h2>回测与费用</h2></div><div class="fee-note">样本期内暂无可用日线序列</div></div>', None
     default_key = "all" if "all" in views else next(iter(views))
     max_fee = max((float(info["view"]["fees"][-1]) for info in views.values()), default=1.0) or 1.0
     tabs = ''.join(
@@ -508,7 +669,7 @@ def _backtest_panel(pk: dict, rv: dict) -> tuple[str, dict | None]:
     }
     html = (
         '<div class="panel rv anim-only">'
-        f'<div class="sechead"><span class="num">03</span><h2>回测与费用</h2>'
+        f'<div class="sechead"><span class="num">04</span><h2>回测与费用</h2>'
         f'<div class="ptabs" role="group" aria-label="选择回测与费用周期">{tabs}</div></div>'
         f'{_fee_block(pk, default_v, max_fee)}'
         '<div class="chart-legend">'
@@ -538,6 +699,7 @@ def _body(pk: dict, rv: dict) -> tuple[str, dict | None]:
         '<div class="body">'
         + _gate_panel(pk)
         + _path_panel(pk)
+        + _ladder_and_rules(pk)
         + backtest_html
         + '</div>'
     )
@@ -551,7 +713,7 @@ def render_grid_page(pk: dict, rv: dict | None = None) -> str:
     if not pk.get("ok"):
         passed = bool(pk.get("gates")) and all(g.get("ok") for g in pk.get("gates") or [])
         if passed or pk.get("stage") == "strategy":
-            sub = "初筛硬门槛通过 · 策略层单格净空间不足，不生成网格参数"
+            sub = "初筛硬门槛通过 · 策略层未通过，不生成网格参数"
             badge = "策略层未通过"
         else:
             sub = "未通过初筛硬门槛，不进入网格参数计算"
