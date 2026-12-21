@@ -15,6 +15,8 @@
 流程：解析代码/名称 -> 拉日线（不复权）-> 策略卡 + 回测 -> 填模板 -> 写 HTML（线路2 写 2 张；线路1 只写 1 张网格交易参数包）。
 同一交易日、同一只票重复运行，输出文件逐字节一致。
 v3.12.0：线路 1 自适应等比网格 + 滚动续网；线路 1 只保留单张网格参数包，不再输出客户版。
+v3.13.0：线路 1 回测窗口改为最新交易日前推 5 年（不足 5 年取满足 270 根预热后的最长区间），
+         回测图加入「持有对照」赭金虚线（回测起点收盘买入并一直持有到期末，含现金分红）。
 """
 from __future__ import annotations
 
@@ -123,7 +125,7 @@ def run(query: str, out_dir: str, history_start: str = sto_fetch.HISTORY_START) 
 
 # =============== 线路 1：网格交易（初筛硬门槛 -> 参数 -> 回测 -> HTML） ===============
 
-def run_grid(query: str, out_dir: str, history_start: str = sto_fetch.HISTORY_START) -> dict:
+def run_grid(query: str, out_dir: str, history_start: str = sto_fetch.GRID_HISTORY_START) -> dict:
     info = sto_fetch.resolve(query)
     symbol, code, name = info["symbol"], info["code"], info["name"]
     bars = sto_fetch.fetch_daily(symbol, start=history_start, fq="")

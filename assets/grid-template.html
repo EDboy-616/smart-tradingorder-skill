@@ -146,6 +146,9 @@
   /* 03 回测 + 费用：同一块 */
   .chart-legend{display:flex;gap:20px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--ink2);margin:0 0 6px}
   .chart-legend i{display:inline-block;width:20px;height:3px;border-radius:2px;margin-right:7px;vertical-align:middle}
+  .chart-legend i.lg-hold{height:0;background:none!important;border-top:2px dashed var(--gold);border-radius:0;margin-top:-3px}
+  .hold-note{font-size:12.5px;color:var(--ink3);line-height:1.65;margin:-2px 0 7px}
+  .hold-note b{color:#8b6a35;font-weight:700}
   .chart-wrap{width:100%;overflow:hidden;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 6px 2px;position:relative}
   .chart-view[hidden]{display:none}
   .chart-view:not([hidden]){animation:chartIn .35s ease}
@@ -153,7 +156,7 @@
   .chart-wrap svg{width:100%;height:auto;display:block}
   .cross-v{position:absolute;pointer-events:none;display:none;white-space:nowrap;background:var(--ink);color:#f6f3ec;
     font-size:13px;font-weight:600;padding:5px 9px;border-radius:6px;font-variant-numeric:tabular-nums;line-height:1.5;z-index:5}
-  .cross-v .a{color:#f0b9b0}.cross-v .b{color:#cfd3da}
+  .cross-v .a{color:#f0b9b0}.cross-v .b{color:#cfd3da}.cross-v .c{color:#e3c38a}
   .kpi-strip{display:grid;grid-template-columns:repeat(4,1fr);margin-top:12px;
     border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
   .kpi{padding:10px 18px;border-right:1px solid var(--line);min-width:0}
@@ -324,10 +327,11 @@
   var nums=[].slice.call(document.querySelectorAll('.fee .num'));
   var diffEl=document.getElementById('feediff');
   var subEl=document.getElementById('feesub');
+  var holdNote=document.getElementById('holdNote');
   var feeBox=document.querySelector('.fee-grid');
   var RM=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var W=820,X0=54,X1=770,YT=26,YB=282;
-  var d=views[cur], svg=null, line=null, dotN=null, dotP=null, n=0, animId=0;
+  var d=views[cur], svg=null, line=null, dotN=null, dotB=null, dotP=null, n=0, animId=0;
   function bindSvg(){
     svg=wrap.querySelector('.chart-view:not([hidden]) svg')||null;
     d=views[cur];
@@ -335,6 +339,7 @@
     if(!svg) return;
     line=svg.querySelector('.xh-line');
     dotN=svg.querySelector('.xh-n');
+    dotB=svg.querySelector('.xh-b');
     dotP=svg.querySelector('.xh-p');
   }
   function yN(v){return YB-(v-d.y0)/(d.y1-d.y0)*(YB-YT);}
@@ -343,6 +348,7 @@
     if(tip) tip.style.display='none';
     if(line) line.style.display='none';
     if(dotN) dotN.style.display='none';
+    if(dotB) dotB.style.display='none';
     if(dotP) dotP.style.display='none';
   }
   function show(ev){
@@ -353,11 +359,20 @@
     var i=Math.round((sx-X0)/(X1-X0)*(n-1));
     if(i<0)i=0; if(i>n-1)i=n-1;
     var x=X0+(X1-X0)*i/(n-1||1);
-    var nv=d.net[i], pv=d.price[i];
+    var nv=d.net[i], pv=d.price[i], hv=(d.hold&&d.hold.length>i)?d.hold[i]:null;
     line.setAttribute('x1',x.toFixed(1)); line.setAttribute('x2',x.toFixed(1)); line.style.display='';
     dotN.setAttribute('cx',x.toFixed(1)); dotN.setAttribute('cy',yN(nv).toFixed(1)); dotN.style.display='';
+    if(dotB){
+      if(hv!=null){
+        dotB.setAttribute('cx',x.toFixed(1)); dotB.setAttribute('cy',yN(hv).toFixed(1)); dotB.style.display='';
+      }else{
+        dotB.style.display='none';
+      }
+    }
     dotP.setAttribute('cx',x.toFixed(1)); dotP.setAttribute('cy',yP(pv).toFixed(1)); dotP.style.display='';
-    tip.innerHTML=d.dates[i]+' <span class="a" style="color:'+(nv>=100?'#f0b9b0':'#93d6b5')+'">净值 '+nv.toFixed(1)+'</span> <span class="b">'+pv.toFixed(2)+' 元</span>';
+    tip.innerHTML=d.dates[i]+' <span class="a" style="color:'+(nv>=100?'#f0b9b0':'#93d6b5')+'">净值 '+nv.toFixed(1)+'</span>'
+      +(hv!=null?' <span class="c">持有 '+hv.toFixed(1)+'</span>':'')
+      +' <span class="b">'+pv.toFixed(2)+' 元</span>';
     tip.style.display='block';
     var wr=wrap.getBoundingClientRect();
     var lx=(r.left-wr.left)+x/W*r.width, ly=(r.top-wr.top)+yN(nv)/326*r.height;
@@ -452,6 +467,7 @@
     bindSvg();
     var v=views[k];
     if(subEl) subEl.textContent=v.fee_sub;
+    if(holdNote&&v.hold_note) holdNote.textContent=v.hold_note;
     setKpis(v.kpis);
     animateFees(v);
   }

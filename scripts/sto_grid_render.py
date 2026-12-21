@@ -1,4 +1,4 @@
-"""线路 1 网格交易 HTML 渲染：单张网格交易参数包（暖纸底/标注/动效）。"""
+"""线路 1 网格交易 HTML 渲染：单张网格交易参数包（暖纸底/标注/动效；回测图含持有对照线）。"""
 from __future__ import annotations
 
 import html as _html
@@ -456,9 +456,15 @@ def _chart_svg(daily: dict, grad_id: str = "btAreaGrad") -> tuple[str, dict]:
     strat0 = daily["strat"][0] or 1.0
     net = [v / strat0 * 100.0 for v in daily["strat"]]
     price = [float(v) for v in daily["px"]]
+    bench_raw = [float(v) for v in (daily.get("bench") or [])]
+    if len(bench_raw) == len(dates) and bench_raw and bench_raw[0] > 0:
+        b0 = bench_raw[0]
+        hold = [v / b0 * 100.0 for v in bench_raw]
+    else:
+        hold = []
     n = len(dates)
     W, X0, X1, YT, YB = 820, 54, 770, 26, 282
-    y0, y1, ystep = _nice_bounds(net, ticks=5)
+    y0, y1, ystep = _nice_bounds(net + hold if hold else net, ticks=5)
     p0, p1, pstep = _nice_bounds(price, ticks=5)
 
     def yN(v: float) -> float:
@@ -471,7 +477,7 @@ def _chart_svg(daily: dict, grad_id: str = "btAreaGrad") -> tuple[str, dict]:
         return X0 + (X1 - X0) * i / max(n - 1, 1)
 
     s = []
-    s.append(f'<svg viewBox="0 0 {W} 326" role="img" aria-label="策略净值与股价对照">')
+    s.append(f'<svg viewBox="0 0 {W} 326" role="img" aria-label="策略净值、持有对照与股价对照">')
     s.append(f'<line x1="{X0}" y1="{YT}" x2="{X0}" y2="{YB}" stroke="#cfc7b6" stroke-width="1"/>')
     s.append(f'<line x1="{X1}" y1="{YT}" x2="{X1}" y2="{YB}" stroke="#cfc7b6" stroke-width="1"/>')
     # 横向网格与左轴（策略净值）
@@ -521,6 +527,11 @@ def _chart_svg(daily: dict, grad_id: str = "btAreaGrad") -> tuple[str, dict]:
     # 股价灰线
     px_d = 'M ' + ' L '.join(f'{xOf(i):.1f} {yP(price[i]):.1f}' for i in range(n))
     s.append(f'<path class="bt-px" d="{px_d}" fill="none" stroke="#9aa1ab" stroke-width="1.6" stroke-linejoin="round"/>')
+    # 持有对照（回测起点收盘买入并一直持有，含现金分红，起点=100）
+    if hold:
+        hold_d = 'M ' + ' L '.join(f'{xOf(i):.1f} {yN(hold[i]):.1f}' for i in range(n))
+        s.append(f'<path class="bt-hold" d="{hold_d}" fill="none" stroke="#a8834a" stroke-width="1.7" '
+                 'stroke-dasharray="6 4" stroke-linecap="round" stroke-linejoin="round"/>')
     # 策略净值：100 以上红、100 以下绿（按 100 基准拆分阶梯线）
     d_up, d_dn = _split_step_path(net, xOf, yN, 100.0)
     if d_dn:
@@ -535,6 +546,14 @@ def _chart_svg(daily: dict, grad_id: str = "btAreaGrad") -> tuple[str, dict]:
     pxp, pyp = xOf(n - 1), yP(price[-1])
     end_color = "#c0392b" if net[-1] >= 100.0 else "#1e7d54"
     s.append('<g class="bt-end">')
+    if hold:
+        hy0 = yN(hold[0])
+        s.append(f'<circle cx="{X0}" cy="{hy0:.1f}" r="3.2" fill="#a8834a" stroke="#fffefb" stroke-width="1.6"/>')
+        start_ty = hy0 - 9 if hy0 > YT + 20 else hy0 + 17
+        s.append(
+            f'<text x="{X0 + 7:.1f}" y="{start_ty:.1f}" font-size="11.5" font-weight="700" fill="#8b6a35" '
+            f'paint-order="stroke" stroke="#fffefb" stroke-width="3" stroke-linejoin="round">持有起点 {dates[0]}</text>'
+        )
     s.append(f'<circle class="bt-dotN" cx="{ex:.1f}" cy="{ey:.1f}" r="3.6" fill="{end_color}"/>')
     s.append(
         f'<text x="{ex-8:.1f}" y="{ey-9:.1f}" text-anchor="end" font-size="15" font-weight="700" fill="{end_color}" '
@@ -545,6 +564,20 @@ def _chart_svg(daily: dict, grad_id: str = "btAreaGrad") -> tuple[str, dict]:
         f'<text x="{pxp-8:.1f}" y="{pyp+18:.1f}" text-anchor="end" font-size="13.5" fill="#666b75" '
         f'paint-order="stroke" stroke="#fffefb" stroke-width="3" stroke-linejoin="round">{price[-1]:.2f}</text>'
     )
+    if hold:
+        hy = yN(hold[-1])
+        s.append(f'<circle cx="{ex:.1f}" cy="{hy:.1f}" r="3" fill="#a8834a" stroke="#fffefb" stroke-width="1.2"/>')
+        used = [ey - 9, pyp + 18]
+        cands = [hy - 9, hy + 17, hy - 25, hy + 31]
+        hy_ty = next(
+            (c for c in cands
+             if YT + 7 <= c <= YB - 5 and all(abs(c - u) >= 14 for u in used)),
+            cands[0],
+        )
+        s.append(
+            f'<text x="{ex-8:.1f}" y="{hy_ty:.1f}" text-anchor="end" font-size="13" font-weight="700" fill="#8b6a35" '
+            f'paint-order="stroke" stroke="#fffefb" stroke-width="3" stroke-linejoin="round">持有 {hold[-1]:.1f}</text>'
+        )
     s.append('</g>')
     # 十字线（默认隐藏）
     s.append(
@@ -552,12 +585,15 @@ def _chart_svg(daily: dict, grad_id: str = "btAreaGrad") -> tuple[str, dict]:
         'stroke-dasharray="3 3" style="display:none" pointer-events="none"/>'
     )
     s.append('<circle class="xh-n" r="4" fill="#c0392b" stroke="#fffefb" stroke-width="1.5" style="display:none" pointer-events="none"/>')
+    if hold:
+        s.append('<circle class="xh-b" r="3.6" fill="#a8834a" stroke="#fffefb" stroke-width="1.5" style="display:none" pointer-events="none"/>')
     s.append('<circle class="xh-p" r="3.5" fill="#6f7681" stroke="#fffefb" stroke-width="1.5" style="display:none" pointer-events="none"/>')
     s.append(f'<rect x="{X0}" y="{YT}" width="{X1-X0}" height="{YB-YT}" fill="transparent" style="cursor:crosshair"/>')
     s.append('</svg>')
     data = {
         "dates": dates,
         "net": [round(v, 2) for v in net],
+        "hold": [round(v, 2) for v in hold],
         "price": [round(v, 2) for v in price],
         "y0": y0, "y1": y1, "p0": p0, "p1": p1,
     }
@@ -620,6 +656,10 @@ def _period_views(pk: dict, rv: dict) -> dict:
                 total += comm + stamp
             fees.append(round(total / unit_cap * 100.0, 2))
         fee_sub = f'{label} · {sub["dates"][0]} → {sub["dates"][-1]} · {pairs} 对 / {len(orders_in)} 笔'
+        hold_note = (
+            f'持有对照：{sub["dates"][0]} 收盘（{float(sub["px"][0]):.2f} 元）买入并一直持有到 '
+            f'{sub["dates"][-1]}（含现金分红，起点=100）'
+        )
         k = {
             "net_v": f"{net_end:.1f}",
             "net_d": _pct(ret),
@@ -634,6 +674,7 @@ def _period_views(pk: dict, rv: dict) -> dict:
         view = {
             "label": label,
             "fee_sub": fee_sub,
+            "hold_note": hold_note,
             "fees": fees,
             "fees_diff": round(fees[-1] - fees[0], 2),
             "kpis": k,
@@ -674,9 +715,11 @@ def _backtest_panel(pk: dict, rv: dict) -> tuple[str, dict | None]:
         f'{_fee_block(pk, default_v, max_fee)}'
         '<div class="chart-legend">'
         '<span><i style="background:linear-gradient(90deg,#c0392b 50%,#1e7d54 50%)"></i>总资金净值</span>'
-        f'<span><i style="background:#9aa1ab"></i>{_esc(pk.get("name", ""))}收盘价</span>'
+        '<span><i class="lg-hold"></i>持有对照（起点买入一直持有）</span>'
+        f'<span><i style="background:#9aa1ab"></i>{_esc(pk.get("name", ""))}收盘价（右轴）</span>'
         '<span style="font-size:12px;color:var(--ink3)">净值 100 以上红 · 以下绿</span>'
         '</div>'
+        f'<div class="hold-note" id="holdNote">{_esc(default_v.get("hold_note", ""))}</div>'
         f'<div class="chart-wrap">{view_html}<div class="cross-v"></div></div>'
         f'{_kpi_html(default_v["kpis"])}'
         f'<script class="cdata" type="application/json">{json.dumps(cdata, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")}</script>'

@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import datetime as _dt
 import json
 import re
 import urllib.parse
@@ -15,8 +16,22 @@ CHUNK_COUNT = 640
 SMARTBOX_URL = "https://smartbox.gtimg.cn/s3/"
 USER_AGENT = "Mozilla/5.0"
 
-# 取数起点：保证 2023-01-03 起每个交易日都有 181 根以上历史（ATR20 + 60 日区间 + 120 日锚点 + 60 日前瞻）
+# 线路 2 取数起点：保证 2023-01-03 起每个交易日都有 181 根以上历史
 HISTORY_START = "2021-12-01"
+# 线路 1 取数起点：回测窗口 5 年 + 约 2 年指标预热（MA250/ATR/120 日箱体）
+GRID_BACKTEST_YEARS = 5
+GRID_WARMUP_YEARS = 2
+
+
+def _years_ago(years: int, today: _dt.date | None = None) -> str:
+    d = today or _dt.date.today()
+    try:
+        return d.replace(year=d.year - years).isoformat()
+    except ValueError:
+        return d.replace(year=d.year - years, day=28).isoformat()
+
+
+GRID_HISTORY_START = _years_ago(GRID_BACKTEST_YEARS + GRID_WARMUP_YEARS)
 
 
 class FetchError(RuntimeError):

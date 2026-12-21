@@ -9,10 +9,13 @@
 - 底座内更新：每次触发后基准价更新为当时最新价，不做倍数委托；跳空按开盘最新价只触发一次并重置基准；
 - 盘后续网：上破/卖空结束→次日按最新 120 日箱体滚动；下破/满仓结束→收盘站回旧 lo 或冷却满 15 个交易日后重开；
   除权次日重算；触发失败暂停自动续网；20 交易日只是人工复盘日，App 不会自动到期。
+- 回测窗口：最新交易日前推 5 年（历史不足 5 年取满足 270 根预热后的最早交易日）；
+  回测图同步画持有对照（回测起点收盘买入并一直持有到期末，含现金分红，起点=100）。
 """
 from __future__ import annotations
 
 import copy
+import datetime as _dt
 import math
 from statistics import mean
 
@@ -40,6 +43,7 @@ GRID_ADX_N = 14                  # 仅参考指标：ADX14
 GRID_CROSS_N = 20                # 仅参考指标：穿越统计用均线
 GRID_CROSS_LOOK = 60             # 仅参考指标：穿越统计回看天数
 GRID_MIN_NET_STEP_PCT = 0.50     # 单格净空间下限（策略层使用，不属于初筛）
+GRID_BACKTEST_YEARS = 5         # 回测窗口：最新交易日往前 5 年；历史不足时取满足预热后的最长区间
 GRID_BUDGET = 500000.0          # 回测/页面示例内部总资金（每格金额 = 总资金×30%÷N）
 GRID_MIN_AMT = 1.0e8            # 近 60 日日均成交额下限（元）
 GRID_REVIEW_D = 20              # 仅人工复盘日，不是 App 截止日期
@@ -564,9 +568,33 @@ def _sim_day(start_state: dict, points: list[float], lo: float, hi: float, pct: 
     return s, new_orders, new_trades
 
 
+def _years_before(date_str: str, years: int) -> str:
+    """日期倒推自然年；2 月 29 日无对应日时取 2 月 28 日。"""
+    d = _dt.date.fromisoformat(date_str)
+    try:
+        return d.replace(year=d.year - years).isoformat()
+    except ValueError:
+        return d.replace(year=d.year - years, day=28).isoformat()
+
+
+def _grid_backtest_start(bars: list[dict]) -> int:
+    """回测起点：最新交易日前推 5 年；历史不足 5 年则取满足 270 根预热后的最早交易日。"""
+    if not bars:
+        return 0
+    target = _years_before(bars[-1]["date"], GRID_BACKTEST_YEARS)
+    idx = len(bars) - 1
+    for k, b in enumerate(bars):
+        if b["date"] >= target:
+            idx = k
+            break
+    return max(idx, GRID_MIN_HISTORY - 1)
+
+
 def review_grid(bars: list[dict], name: str = "", code: str = "",
                 fee: float = R.BASE_FEE, budget: float = GRID_BUDGET) -> dict:
-    """从 2023-01-03 起按 v3.12 自适应参数 + 续网状态机滚动回测（日线保守估算）。
+    """按 v3.12 自适应参数 + 续网状态机滚动回测（日线保守估算）。
+
+    回测窗口：最新交易日前推 5 年；若历史不足 5 年，从满足 270 根指标预热后的最早交易日开始。
 
     规则：
     - 空仓且当日 4 门槛通过、策略层通过（箱宽≥5ATR、净空间≥0.5%、每笔≥1手）时，
@@ -583,9 +611,7 @@ def review_grid(bars: list[dict], name: str = "", code: str = "",
     """
     n = len(bars)
     adx_ser = _adx_series(bars, GRID_ADX_N)
-    start = R.REVIEW_MIN_IDX
-    while start < n and bars[start]["date"] < R.REVIEW_START:
-        start += 1
+    start = _grid_backtest_start(bars)
     empty_daily = {
         "dates": [], "strat": [], "bench": [], "px": [], "trades": [], "orders": [],
     }
