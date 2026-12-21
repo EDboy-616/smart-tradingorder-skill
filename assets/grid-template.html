@@ -87,13 +87,14 @@
   .ptabs button.on{background:var(--ink);color:#f6f3ec}
   .ptabs button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 
-  /* 01 前置筛选：一行文字勾选 */
+  /* 01 初筛硬门槛：一行文字勾选 */
   .gateline{display:flex;flex-wrap:wrap;gap:5px 12px;align-items:baseline;font-size:13.5px;color:var(--ink3)}
   .gitem{display:inline-flex;align-items:baseline;gap:5px;white-space:nowrap}
   .gitem i{font-style:normal;color:var(--green);font-weight:800;font-size:12px}
   .gitem b{font-family:"DIN Alternate","Bahnschrift","Segoe UI",sans-serif;
     font-size:14px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
   .gitem.no i,.gitem.no b{color:var(--red)}
+  .refnote{margin-top:7px;font-size:12.5px;color:var(--ink3);letter-spacing:.01em}
 
   /* 02 三步操作：无卡片 */
   .steps{display:grid;grid-template-columns:1fr 1.65fr .95fr;gap:30px;margin-top:4px}

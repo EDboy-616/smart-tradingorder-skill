@@ -1,7 +1,7 @@
-"""线路 1 · 网格交易：前置筛选 → 参数计算 → 底座口径回测。
+"""线路 1 · 网格交易：4 条初筛硬门槛 → 参数计算 → 底座口径回测。
 
 核心口径（一创智富通 App · 网格交易）：
-- 先筛选，只有全部条件通过才进入参数计算；
+- 先过 4 条初筛硬门槛（历史数据 / 风险标记 / 流动性 / 长期趋势含波动），全部通过才进入参数计算；其余指标只作参考展示；
 - 仓位按总资金百分比：每格 10%，最多 3 格（单票上限 30%），初始先买 2 格底仓（20%），避免 1 格底仓卖出一次后无货可卖导致网格提前结束；
 - 初始基准价 = T 日收盘；区间 = 近 60 日高低点；每涨/跌幅度 = 0.5×ATR20 换算的两位小数百分比；
 - 最小底仓 0；每次触发后基准价更新为触发价；盘中越界、最大持仓/最小底仓、除权除息、触发失败均结束；
@@ -19,22 +19,17 @@ import sto_rule as R
 GRID_STEP_K = 0.5
 GRID_RANGE_N = 60
 GRID_MIN_HISTORY = 270           # 历史数据下限（需算 MA250 及其 20 日斜率、250 日涨跌）
-GRID_W_LO, GRID_W_HI = 4.0, 8.0
-GRID_POS_LO, GRID_POS_HI = 0.30, 0.70
 GRID_MIN_ATR_PCT = 1.5
-GRID_MAX_ATR_PCT = 4.5
+GRID_MAX_ATR_PCT = 5.0
 GRID_MA_N = 250                  # 长期均线（年线）
 GRID_MA_SLOPE_N = 20             # 均线斜率回看天数
-GRID_MAX_MA_SLOPE = 0.01         # MA250 20 日斜率绝对值上限（1%）
-GRID_MAX_MA_DEV = 0.10           # 收盘价偏离 MA250 绝对值上限（10%）
-GRID_MAX_RET_250 = 0.20          # 近 250 日涨跌幅绝对值上限（20%）
-GRID_ADX_N = 14
-GRID_MAX_ADX = 25.0              # ADX 上限（趋势强度过滤）
-GRID_MAX_TREND_60 = 0.12         # 近 60 日涨跌幅绝对值上限
-GRID_CROSS_N = 20                # 穿越统计用均线
-GRID_CROSS_LOOK = 60             # 穿越统计回看天数
-GRID_MIN_MA20_CROSS = 4          # 近 60 日收盘穿越 MA20 次数下限
-GRID_MIN_NET_STEP_PCT = 0.50     # 单格净空间下限（策略层使用；筛选层先不卡）
+GRID_MAX_MA_SLOPE = 0.015        # MA250 20 日斜率绝对值上限（1.5%）
+GRID_MAX_MA_DEV = 0.12           # 收盘价偏离 MA250 绝对值上限（12%）
+GRID_MAX_RET_250 = 0.25          # 近 250 日涨跌幅绝对值上限（25%）
+GRID_ADX_N = 14                  # 仅参考指标：ADX14
+GRID_CROSS_N = 20                # 仅参考指标：穿越统计用均线
+GRID_CROSS_LOOK = 60             # 仅参考指标：穿越统计回看天数
+GRID_MIN_NET_STEP_PCT = 0.50     # 单格净空间下限（策略层使用，不属于初筛）
 GRID_PER = 50000.0              # 回测内部名义每格金额（仅用于手数与回测折算，不对外展示）
 GRID_SLOTS = 3
 GRID_INIT_SLOTS = 2             # 初始底仓 2 格（20%），留出卖出库存，避免 1 格卖出后即断货
@@ -142,7 +137,7 @@ def _adx_series(bars: list[dict], n: int = 14) -> list[float | None]:
     return out
 
 
-# ---------- 前置筛选（不通过就不计算网格参数） ----------
+# ---------- 初筛硬门槛（4 条；不通过就不计算网格参数） ----------
 def _grid_cost_pct(price: float, sh: int) -> float:
     """按当前价估算一格往返成本（佣金 + 印花税 + 双边滑点）占本金比例。"""
     if price <= 0 or sh <= 0:
@@ -185,7 +180,11 @@ def screen_grid_at(bars: list[dict], i: int, name: str = "", code: str = "",
     else:
         gate("风险标记", True, "非 ST · 正常交易")
 
-    # 长期横盘：250 日涨跌不大、价格贴近年线、年线本身走平
+    amt60 = _amt60(bars, i, code)
+    gate("流动性", amt60 >= GRID_MIN_AMT,
+         f"近60日日均成交额 {amt60 / 1e8:.1f} 亿（需 ≥ {GRID_MIN_AMT / 1e8:g} 亿）")
+
+    # 第 4 条硬门槛：长期趋势平稳 + 波动适中（阈值已放宽：25% / 12% / 1.5% / ATR 1.5–5.0%）
     ma_now = mean(x["close"] for x in bars[i - GRID_MA_N + 1:i + 1])
     prev_end = i - GRID_MA_SLOPE_N
     ma_prev = mean(x["close"] for x in bars[prev_end - GRID_MA_N + 1:prev_end + 1])
@@ -193,46 +192,32 @@ def screen_grid_at(bars: list[dict], i: int, name: str = "", code: str = "",
     ret250 = close / c250 - 1.0 if c250 > 0 else 0.0
     ma_dev = close / ma_now - 1.0 if ma_now > 0 else 0.0
     ma_slope = ma_now / ma_prev - 1.0 if ma_prev > 0 else 0.0
-    gate("长期横盘",
+    a = R.atr_at(bars, i)
+    atr_pct = a / close * 100.0 if close > 0 else 0.0
+    gate("长期趋势",
          abs(ret250) <= GRID_MAX_RET_250 and abs(ma_dev) <= GRID_MAX_MA_DEV
-         and abs(ma_slope) <= GRID_MAX_MA_SLOPE,
+         and abs(ma_slope) <= GRID_MAX_MA_SLOPE
+         and GRID_MIN_ATR_PCT <= atr_pct <= GRID_MAX_ATR_PCT,
          f"250日涨跌 {ret250 * 100:+.1f}% · 收/MA{GRID_MA_N} {ma_dev * 100:+.1f}% · "
-         f"{GRID_MA_SLOPE_N}日斜率 {ma_slope * 100:+.1f}%"
+         f"{GRID_MA_SLOPE_N}日斜率 {ma_slope * 100:+.1f}% · ATR20 {atr_pct:.1f}%"
          f"（需 |涨跌|≤{GRID_MAX_RET_250 * 100:g}%、|偏离|≤{GRID_MAX_MA_DEV * 100:g}%、"
-         f"|斜率|≤{GRID_MAX_MA_SLOPE * 100:g}%）")
+         f"|斜率|≤{GRID_MAX_MA_SLOPE * 100:g}%、ATR {GRID_MIN_ATR_PCT:g}–{GRID_MAX_ATR_PCT:g}%）")
 
-    # 震荡强度：ADX14 ≤ 25，且近 60 日涨跌幅绝对值 ≤ 12%
+    # —— 以下仅作参考指标展示，不参与初筛通过与否 ——
     c60 = bars[i - 60]["close"] if i >= 60 else bars[0]["close"]
     ret60 = close / c60 - 1.0 if c60 > 0 else 0.0
     if adx14 is None:
         adx14 = _adx_series(bars[:i + 1], GRID_ADX_N)[-1]
-    adx_txt = f"{adx14:.1f}" if adx14 is not None else "—"
-    gate("震荡强度", adx14 is not None and adx14 <= GRID_MAX_ADX and abs(ret60) <= GRID_MAX_TREND_60,
-         f"ADX{GRID_ADX_N} {adx_txt} · 60日 {ret60 * 100:+.1f}%"
-         f"（需 ADX≤{GRID_MAX_ADX:g}，|涨跌|≤{GRID_MAX_TREND_60 * 100:g}%）")
-
-    a = R.atr_at(bars, i)
-    atr_pct = a / close * 100.0 if close > 0 else 0.0
-    gate("波动适中", GRID_MIN_ATR_PCT <= atr_pct <= GRID_MAX_ATR_PCT,
-         f"ATR20 {atr_pct:.1f}%（需 {GRID_MIN_ATR_PCT:g}–{GRID_MAX_ATR_PCT:g}%）")
-
     seg = bars[i - GRID_RANGE_N + 1:i + 1]
     low60 = min(x["low"] for x in seg)
     high60 = max(x["high"] for x in seg)
     width = high60 - low60
     w_atr = width / a if a > 0 else 0.0
     pos = (close - low60) / width if width > 0 else 0.5
-    gate("区间结构", GRID_W_LO <= w_atr <= GRID_W_HI and GRID_POS_LO <= pos <= GRID_POS_HI,
-         f"{w_atr:.1f}×ATR · 位置 {pos * 100:.0f}%（宽度 {GRID_W_LO:g}–{GRID_W_HI:g}×ATR，"
-         f"位置 {GRID_POS_LO * 100:g}–{GRID_POS_HI * 100:g}%）")
-
     crosses = _ma20_crosses(bars, i, GRID_CROSS_N, GRID_CROSS_LOOK)
-    gate("来回穿越", crosses >= GRID_MIN_MA20_CROSS,
-         f"近60日穿越MA{GRID_CROSS_N} {crosses} 次（需 ≥{GRID_MIN_MA20_CROSS} 次）")
 
-    amt60 = _amt60(bars, i, code)
-    gate("流动性", amt60 >= GRID_MIN_AMT,
-         f"近60日日均成交额 {amt60 / 1e8:.1f} 亿（需 ≥ {GRID_MIN_AMT / 1e8:g} 亿）")
+    ok = all(g["ok"] for g in gates)
+    why = "" if ok else next(g["text"] for g in gates if not g["ok"])
 
     # 单格空间属于策略层，筛选阶段只计算进 vals，不参与通过与否
     sh = _shares(GRID_PER, close, code)
@@ -243,8 +228,6 @@ def screen_grid_at(bars: list[dict], i: int, name: str = "", code: str = "",
     cost_pct = _grid_cost_pct(close, cost_sh)
     net_step_pct = round(step_pct - cost_pct, 2)
 
-    ok = all(g["ok"] for g in gates)
-    why = "" if ok else next(g["text"] for g in gates if not g["ok"])
     vals = {
         "atr": a, "atr_pct": atr_pct, "low60": low60, "high60": high60,
         "width": width, "w_atr": w_atr, "pos": pos, "amt60": amt60, "shares": sh,
@@ -256,7 +239,7 @@ def screen_grid_at(bars: list[dict], i: int, name: str = "", code: str = "",
 
 
 def build_pack_grid(bars: list[dict], name: str = "", code: str = "") -> dict:
-    """先跑前置筛选；只有 all(gates) 通过，才计算网格参数。"""
+    """先跑 4 条初筛硬门槛；只有 all(gates) 通过，才计算网格参数。"""
     n = len(bars)
     i = n - 1
     close = bars[i]["close"] if i >= 0 else 0.0

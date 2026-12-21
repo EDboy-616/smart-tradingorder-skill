@@ -35,8 +35,9 @@ def _gate_value(pk: dict, label: str, full: str) -> str:
         return s
     if label == "区间结构":
         return s
-    if label == "长期横盘":
-        return s.replace("250日涨跌", "250日").replace("收/MA250", "年线").replace("20日斜率", "斜率")
+    if label in ("长期横盘", "长期趋势"):
+        return (s.replace("250日涨跌", "250日").replace("收/MA250", "年线")
+                 .replace("20日斜率", "斜率").replace("ATR20", "ATR"))
     if label == "震荡强度":
         return s.replace("ADX14 ", "ADX ")
     if label == "来回穿越":
@@ -78,7 +79,7 @@ def _hero(pk: dict) -> str:
     date = pk.get("date", "")
     gates = pk.get("gates") or []
     kicker = f'网格交易参数包 · {date}'
-    sub = f'{len(gates)} 项前置筛选全部通过 ｜ 数据截至 {date} 收盘'
+    sub = f'{len(gates)} 条硬门槛全部通过 ｜ 数据截至 {date} 收盘'
     band = (
         '<div class="param-band rv stag">'
         f'<div class="pb hi"><div class="k">初始基准价</div><div class="v">{base:.2f}</div><div class="x">T 日收盘</div></div>'
@@ -123,6 +124,15 @@ def _gate_panel(pk: dict) -> str:
     passed = bool(gates) and ok_n == len(gates)
     hint_cls = "ok" if passed else "no"
     hint = f'{"✓" if passed else "✗"} {ok_n}/{len(gates)} 通过'
+    vals = ((pk.get("screen") or {}).get("vals") or {})
+    refnote = ""
+    if vals.get("w_atr") is not None:
+        adx_txt = f'{vals["adx14"]:.1f}' if vals.get("adx14") is not None else "—"
+        refnote = (
+            f'<div class="refnote">参考（不参与门槛）　区间 {float(vals.get("w_atr") or 0):.1f}×ATR · '
+            f'位置 {float(vals.get("pos") or 0) * 100:.0f}% · ADX {adx_txt} · '
+            f'60日 {float(vals.get("ret60") or 0) * 100:+.1f}% · 穿越 MA20 {int(vals.get("crosses") or 0)} 次</div>'
+        )
     extra = ""
     if not pk.get("ok"):
         why = str(pk.get("why") or "未满足筛选条件")
@@ -130,9 +140,9 @@ def _gate_panel(pk: dict) -> str:
         extra = f'<div class="stopline"><span class="lab">{lab}</span><span>{_esc(why)}，不生成网格参数与回测。</span></div>'
     return (
         '<div class="panel rv">'
-        f'<div class="sechead"><span class="num">01</span><h2>前置筛选</h2>'
+        f'<div class="sechead"><span class="num">01</span><h2>初筛硬门槛</h2>'
         f'<span class="hint {hint_cls}">{hint}</span></div>'
-        f'<div class="gateline stag-in">{"".join(items)}</div>{extra}</div>'
+        f'<div class="gateline stag-in">{"".join(items)}</div>{refnote}{extra}</div>'
     )
 
 
@@ -542,11 +552,11 @@ def render_grid_page(pk: dict, rv: dict | None = None) -> str:
     if not pk.get("ok"):
         passed = bool(pk.get("gates")) and all(g.get("ok") for g in pk.get("gates") or [])
         if passed or pk.get("stage") == "strategy":
-            sub = "前置筛选通过 · 策略层单格净空间不足，不生成网格参数"
+            sub = "初筛硬门槛通过 · 策略层单格净空间不足，不生成网格参数"
             badge = "策略层未通过"
         else:
-            sub = "未通过前置筛选，不进入网格参数计算"
-            badge = "筛选未通过"
+            sub = "未通过初筛硬门槛，不进入网格参数计算"
+            badge = "初筛未通过"
         hero = (
             '<div class="hero">'
             f'<div><div class="kicker">网格交易参数包 · {_esc(pk.get("date", ""))}</div>'
@@ -568,7 +578,7 @@ def _client_body(pk: dict) -> str:
         return (
             '<div class="nogo">本期不做网格<small>'
             f'{_esc(why)}；不生成网格参数。</small></div>'
-            '<div class="warn"><b>说明：</b>只有前置筛选与策略层单格空间都通过的股票，才会生成本页的网格参数。</div>'
+            '<div class="warn"><b>说明：</b>只有 4 条初筛硬门槛与策略层单格空间都通过的股票，才会生成本页的网格参数。</div>'
         )
     base = float(pk["base"])
     lo, hi = float(pk["lo"]), float(pk["hi"])

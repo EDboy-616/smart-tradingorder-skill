@@ -1,7 +1,7 @@
 """智能交易推荐单 · 命令行入口。
 
 线路 2（默认，一次性条件单）：低吸买卡 + 保护卖卡，输出双卡合订底稿 + 客户版。
-线路 1（--line 1，网格交易）：先前置筛选，通过才计算网格参数，输出网格投顾版 + 网格客户版
+线路 1（--line 1，网格交易）：先过 4 条初筛硬门槛，通过才计算网格参数，输出网格投顾版 + 网格客户版
 （含收益曲线、回测结果、手续费）。
 
 用法：
@@ -119,7 +119,7 @@ def run(query: str, out_dir: str, history_start: str = sto_fetch.HISTORY_START) 
     }
 
 
-# =============== 线路 1：网格交易（前置筛选 -> 参数 -> 回测 -> HTML） ===============
+# =============== 线路 1：网格交易（初筛硬门槛 -> 参数 -> 回测 -> HTML） ===============
 
 def run_grid(query: str, out_dir: str, history_start: str = sto_fetch.HISTORY_START) -> dict:
     info = sto_fetch.resolve(query)
@@ -239,7 +239,7 @@ def main(argv: list[str] | None = None) -> int:
         gates = sc.get("gates") or []
         ok_n = sum(1 for g in gates if g.get("ok"))
         if sc.get("ok") and rg.get("params"):
-            print(f"  [前置筛选] {ok_n}/{len(gates)} 通过 → 进入网格参数计算")
+            print(f"  [初筛] {ok_n}/{len(gates)} 通过 → 进入网格参数计算")
             p = rg["params"]
             print(f"    基准 {p['base']:.2f} · 区间 {p['lo']:.2f}–{p['hi']:.2f} · 每涨跌 {p['step_pct']:.2f}%（扣费后净空间 {p['net_step_pct']:.2f}%）· "
                   f"每格 {p['pos_pct']:g}% 总资金 · 初始 {p['init_slots']} 格（{p['init_pct']:g}%）· 最大 {p['max_lots']} 格（{p['max_pos_pct']:g}%）· "
@@ -252,9 +252,9 @@ def main(argv: list[str] | None = None) -> int:
                   f"总收益 {r['total_ret'] * 100:+.2f}% / 最大回撤 {r['max_dd'] * 100:.1f}% / "
                   f"手续费 {r['fees_total']:,.0f} 元（{r['orders_count']} 笔）")
         elif sc.get("ok"):
-            print(f"  [前置筛选] {ok_n}/{len(gates)} 通过 → [策略层] 不生成网格参数 · {rg.get('why', '')}")
+            print(f"  [初筛] {ok_n}/{len(gates)} 通过 → [策略层] 不生成网格参数 · {rg.get('why', '')}")
         else:
-            print(f"  [前置筛选] {ok_n}/{len(gates)} 通过 → 不进入网格参数计算 · {sc.get('why', '')}")
+            print(f"  [初筛] {ok_n}/{len(gates)} 通过 → 不进入网格参数计算 · {sc.get('why', '')}")
         print(f"  输出（网格投顾版）：{rg['out']['adviser']['path']}  (sha256 {rg['out']['adviser']['sha256'][:16]}…)")
         print(f"  输出（网格客户版）：{rg['out']['client']['path']}  (sha256 {rg['out']['client']['sha256'][:16]}…)")
         return 0
